@@ -25,6 +25,7 @@ from .services.extract_closing_balance import (
 )
 from .services.summary_report import build_summary_report, calendar_months_in_fiscal_year
 from .services.import_into_bank_transactions_source import orchestrate_import_preview, commit_dataset_to_postgres
+from .services.import_statement_file import orchestrate_statement_preview
 
 
 @login_required
@@ -637,6 +638,7 @@ def bank_transactions_source_ob_edit(request, pk):
 def bank_transactions_import(request):
     return render(request, "bank_transactions/bank_transactions_import.html", {
         "excel_path": request.session.get("data_excel_import_path", ""),
+        "accounts": SourceBankCashAc.objects.order_by("source_ac"),
     })
 
 
@@ -658,6 +660,14 @@ def bank_transactions_import_choose_file(request):
     messages.success(request, f"Selected: {path.name}")
     return redirect("bank_transactions_import")
 
+def _import_preview(request, path, sheet_name, context):
+    source_ac = (request.POST.get("source_ac") or "").strip()
+    if source_ac:
+        get_object_or_404(SourceBankCashAc, source_ac=source_ac)
+        return orchestrate_statement_preview(path, source_ac)
+    return orchestrate_import_preview(path, sheet_name, context)
+
+
 @login_required
 @require_POST
 def bank_transactions_import_preview_json(request):
@@ -675,7 +685,7 @@ def bank_transactions_import_preview_json(request):
     context = {"file_path": str(path), "sheet_name": sheet_name}
 
     try:
-        result = orchestrate_import_preview(path, sheet_name, context)
+        result = _import_preview(request, path, sheet_name, context)
     except Exception as exc:
         return JsonResponse({"ok": False, "stage": "orchestrator", "message": f"{type(exc).__name__}: {exc}"},
                             status=400)
@@ -700,7 +710,7 @@ def bank_transactions_import_commit_json(request):
     context = {"file_path": str(path), "sheet_name": sheet_name}
 
     try:
-        preview = orchestrate_import_preview(path, sheet_name, context)
+        preview = _import_preview(request, path, sheet_name, context)
     except Exception as exc:
         return JsonResponse({"ok": False, "stage": "orchestrator", "message": f"{type(exc).__name__}: {exc}"},
                             status=400)

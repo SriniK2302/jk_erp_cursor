@@ -13,8 +13,9 @@ HEADER_TRANSLATORS = {
     "value_date": ["value date", "value_date", "value dt"],
     "narration": ["narration", "description", "particulars", "transaction remarks", "remarks"],
     "reference": ["chq", "cheque", "ref no", "reference", "chq / ref no", "chq/ref no", "utr", "chq no"],
-    "debit": ["withdrawal", "withdrawals", "withdrawl", "debit", "debit amt"],
-    "credit": ["deposit", "deposits", "credit", "credit amt"],
+    # debit = money into the account (books' side): a statement's "Debit" column is money out
+    "credit": ["withdrawal", "withdrawals", "withdrawl", "debit", "debit amt"],
+    "debit": ["deposit", "deposits", "credit", "credit amt"],
     "closing_balance": ["balance", "closing balance"],
     "source_ac": ["source ac", "source_ac", "account"],
 }

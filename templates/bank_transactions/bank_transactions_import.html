@@ -20,6 +20,16 @@
       </div>
 
       <div class="utility-field-row">
+        <label for="bti-account" class="muted utility-label">Statement of account</label>
+        <div class="utility-field-row__grow">
+          <select id="bti-account" class="utility-input">
+            <option value="">— Not a bank statement (sheet with a source AC column) —</option>
+            {% for a in accounts %}<option value="{{ a.source_ac }}">{{ a.source_ac }}</option>{% endfor %}
+          </select>
+        </div>
+      </div>
+
+      <div class="utility-field-row">
         <label for="bti-sheet-select" class="muted utility-label">Sheet</label>
         <div class="utility-field-row__grow">
           <select id="bti-sheet-select" class="utility-input">
@@ -52,6 +62,8 @@
     const previewWrap = document.getElementById("bti-preview-wrap");
     const commitBtn = document.getElementById("bti-commit-btn");
     const commitResult = document.getElementById("bti-commit-result");
+    const accountSelect = document.getElementById("bti-account");
+    accountSelect.addEventListener("change", function () { previewWrap.hidden = true; commitBtn.hidden = true; });
 
 
     function getCsrfToken() {
@@ -100,8 +112,8 @@
     });
 
     previewBtn.addEventListener("click", async function () {
-      if (!sheetSelect.value) {
-        alert("Select a sheet first.");
+      if (!sheetSelect.value && !accountSelect.value) {
+        alert("Select a sheet, or the account of the statement.");
         return;
       }
       previewBtn.disabled = true;
@@ -110,6 +122,7 @@
       try {
         const formData = new FormData();
         formData.append("sheet_name", sheetSelect.value);
+        formData.append("source_ac", accountSelect.value);
         const res = await fetch("{% url 'bank_transactions_import_preview_json' %}", {
           method: "POST",
           body: formData,
@@ -151,7 +164,7 @@
         }
 
         previewWrap.innerHTML = html;
-        commitBtn.hidden = false;
+        commitBtn.hidden = !rows.length;
       } catch (e) {
         previewWrap.innerHTML = '<p class="field-error">' + escapeHtmlCell(e.message || "Preview request failed.") + '</p>';
         commitBtn.hidden = true;
@@ -161,8 +174,8 @@
     });
 
     commitBtn.addEventListener("click", async function () {
-      if (!sheetSelect.value) {
-        alert("Select a sheet first.");
+      if (!sheetSelect.value && !accountSelect.value) {
+        alert("Select a sheet, or the account of the statement.");
         return;
       }
       commitBtn.disabled = true;
@@ -170,6 +183,7 @@
       try {
         const formData = new FormData();
         formData.append("sheet_name", sheetSelect.value);
+        formData.append("source_ac", accountSelect.value);
         const res = await fetch("{% url 'bank_transactions_import_commit_json' %}", {
           method: "POST",
           body: formData,
