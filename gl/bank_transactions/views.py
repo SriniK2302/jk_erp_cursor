@@ -938,14 +938,16 @@ def bank_transactions_post_journal_entries(request):
 
 @login_required
 def bank_transactions_post_tds(request):
-    """Tick TDS journals; Post moves their credit from the client's own account to the control account."""
+    """Tick TDS journals; Post moves their credit to the control account, or posts the difference with the map."""
     from config.models import SalesLedgerSettings
     from gl.fiscal_years.models import FiscalYear
 
     orchestrator = TdsPostingOrchestrator()
     if request.method == "POST":
         try:
-            moved, total = orchestrator.post(pks=[int(pk) for pk in request.POST.getlist("entry") if pk.isdigit()])
+            moved, total = orchestrator.post(
+                pks=[int(pk) for pk in request.POST.getlist("entry") if pk.isdigit()], user=request.user
+            )
             messages.success(request, f"{moved} TDS entries posted, Cr {indian_amount(total)}.")
         except ValidationError as e:
             messages.error(request, "Nothing was saved. " + " ".join(e.messages))
@@ -975,7 +977,7 @@ def bank_transactions_post_tds(request):
             "show_tiles": [("posted", "Posted"), ("to_post", "To post"), ("all", "All")],
             "rows": rows,
             "total": sum(row["credit_amount"] for row in rows),
-            "map_total": sum(row["map_tds"] for row in rows),
+            "map_total": sum({row["rct_ref"]: row["map_tds"] for row in rows}.values()),
             "control_account": SalesLedgerSettings.get_solo().sales_ledger_control_account,
         },
     )

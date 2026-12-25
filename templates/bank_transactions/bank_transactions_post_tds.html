@@ -59,8 +59,8 @@
               <tr{% if row.is_posted %} class="posted-row"{% endif %}>
                 <td>{% if not row.is_posted and not row.problem %}<input type="checkbox" name="entry" value="{{ row.header.pk }}" aria-label="Tick {{ row.header.tran_id }}">{% endif %}</td>
                 <td>{{ row.header.tran_date|date:"d-m-Y" }}</td>
-                <td>{% if row.is_posted %}<span class="posted-mark">✓ Posted</span> {% endif %}{{ row.header.tran_id }}</td>
-                <td class="post-table__text">{{ row.header.narration }}{% if row.problem %}<br><strong>Cannot post: {{ row.problem }}</strong>{% endif %}</td>
+                <td>{% if row.is_posted %}<span class="posted-mark">✓ Posted</span> {% endif %}{% if row.is_difference %}New entry{% else %}{{ row.header.tran_id }}{% endif %}</td>
+                <td class="post-table__text">{{ row.header.narration }}{% if row.is_difference %}<br>Difference: map {{ row.map_tds|indian_amount }}, in GL {{ row.in_gl|indian_amount }}{% endif %}{% if row.problem %}<br><strong>Cannot post: {{ row.problem }}</strong>{% endif %}</td>
                 <td class="post-table__text">{{ row.client }}</td>
                 <td class="post-table__text">{% for line in row.debits %}{{ line.account.account_name }}{% if not forloop.last %}<br>{% endif %}{% endfor %}</td>
                 <td class="num">{% for line in row.debits %}{{ line.amount|indian_amount }}{% if not forloop.last %}<br>{% endif %}{% endfor %}</td>

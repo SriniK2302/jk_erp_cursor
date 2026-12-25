@@ -408,7 +408,7 @@ class PostJournalEntriesTests(TestCase):
         self.assertContains(self.client.post(url + "2025-05", follow=True), "Tick at least one TDS entry")
         both = self.client.post(url + "all", {"entry": [may.pk, no_client.pk]}, follow=True)
         self.assertContains(both, "Journal TDS 3: it needs one credit line with a client")
-        differs = "TDS in inv_rct_map is 49.00, in the entry 50.00."
+        differs = "TDS in inv_rct_map is 49.00, in GL 50.00."
         self.assertContains(self.client.get(url + "2025-06"), f"Cannot post: {differs}")
         self.assertNotContains(self.client.get(url + "2025-06"), 'name="entry" value')
         self.assertContains(self.client.post(url + "all", {"entry": [may.pk, june.pk]}, follow=True), f"Journal TDS 2: {differs}")
@@ -424,6 +424,27 @@ class PostJournalEntriesTests(TestCase):
         self.assert_tb_is_ledger()
         self.assertContains(self.client.get(url + "2025-05&show=posted"), "✓ Posted")
         self.assertContains(self.client.get(bank_page), "4 TDS 0")
+
+        # TDS mapped to the receipt after its journal was posted: only the difference is posted, once
+        InvRctMap.objects.update(tds=None)
+        InvRctMap.objects.create(receipt=Receipt.objects.get(rct_ref="ALPH 2"), tds=50)
+        self.client.post(url + "all", {"entry": june.pk})
+        InvRctMap.objects.create(receipt=Receipt.objects.get(rct_ref="ALPH 2"), tds=30)
+        page = self.client.get(url + "2025-06")
+        self.assertContains(page, "Difference: map 80.00, in GL 50.00")
+        self.assertContains(page, "1 entries, Cr 30.00; TDS in map 80.00")
+        done = self.client.post(url + "2025-06", {"entry": june.pk}, follow=True)
+        self.assertContains(done, "1 TDS entries posted, Cr 30.00.")
+        self.assertContains(done, "No TDS entries to show.")
+        new = GlHeader.objects.get(tran_id="Journal TDS 4")
+        self.assertEqual((new.tran_date, new.narration, new.fy), (june.tran_date, june.narration, "FY26"))
+        self.assertEqual(
+            [(i.account_id, str(i.amount), i.client_id) for i in new.lines.order_by("line_no")],
+            [("3", "30.00", None), (june.lines.get(amount__lt=0).account_id, "-30.00", client.pk)],
+        )
+        self.assert_tb_is_ledger()
+        self.assertContains(self.client.post(url + "2025-06", {"entry": june.pk}, follow=True), "0 TDS entries posted")
+        self.assertContains(self.client.get(url + "all&show=posted"), "Cannot post: TDS in inv_rct_map is 0.00, in GL 1,000.50.")
 
     def test_client_receipt_refused(self):
         line = self.client_line()

@@ -2,14 +2,20 @@
 Move the client's side of a TDS journal from the client's own account to the Client Control Account.
 
 The narration, "TDS on <receipt no.>", gives the receipt; its TDS in inv_rct_map must equal the journal's credit.
+When more TDS is mapped to a receipt later, the difference is posted as one more journal of the same receipt and date.
 """
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
 
 from config.models import SalesLedgerSettings
-from gl.journal.models import GlHeader
-from gl.journal.posting import GlAuthorisedVoucherChange
+from gl.journal.models import GlHeader, GlLine
+from gl.journal.posting import (
+    GlAuthorisedVoucherChange,
+    GlAuthorisedVoucherLineSpec,
+    GlAuthorisedVoucherPosting,
+    GlTbDeltaPosting,
+)
 from sales.clients.models import Client
 from sales.invoices.models import InvRctMap, Receipt
 
@@ -32,8 +38,8 @@ class TdsPostingOrchestrator:
         return rows
 
     @transaction.atomic
-    def post(self, *, pks) -> tuple[int, float]:
-        """Returns (entries moved, their credit). All or none; the debits, the client and the amounts stay."""
+    def post(self, *, pks, user) -> tuple[int, float]:
+        """Returns (entries posted, their credit). All or none; the debits, the client and the amounts of a journal stay."""
         if self._control is None:
             raise ValidationError("Choose the Sales Ledger control account in Sales Ledger Settings first.")
         headers = list(
@@ -48,9 +54,12 @@ class TdsPostingOrchestrator:
                 continue
             if row["problem"]:
                 raise ValidationError(f"{header.tran_id}: {row['problem']}")
-            GlAuthorisedVoucherChange().replace_accounts(
-                header=header, accounts={row["credit"].line_no: self._control.account_code}
-            )
+            if row["is_difference"]:
+                self._post_difference(row, user)
+            else:
+                GlAuthorisedVoucherChange().replace_accounts(
+                    header=header, accounts={row["credit"].line_no: self._control.account_code}
+                )
             moved, total = moved + 1, total + row["credit_amount"]
         return moved, total
 
@@ -58,11 +67,55 @@ class TdsPostingOrchestrator:
         rows = [self._row(header) for header in headers]
         receipts = {r.rct_ref: r for r in Receipt.objects.filter(rct_ref__in=[row["rct_ref"] for row in rows])}
         map_tds = InvRctMap.objects.tds_by_receipt(receipts.values())
+        in_gl = GlHeader.objects.tds_in_gl([row["header"].narration for row in rows])
+        shown = []
         for row in rows:
             receipt = receipts.get(row["rct_ref"])
             row["map_tds"] = map_tds.get(receipt.pk, 0) if receipt else 0
+            row["in_gl"] = in_gl.get(row["header"].narration, 0)
             row["problem"] = self._problem(row, receipt)
-        return rows
+            shown.append(row)
+            if row["is_posted"] and not row["problem"] and row["map_tds"] > row["in_gl"]:
+                in_gl[row["header"].narration] = row["map_tds"]  # one difference for a receipt with several journals
+                shown.append(self._difference_row(row))
+        return shown
+
+    @staticmethod
+    def _difference_row(row) -> dict:
+        """The entry still to be made for a posted journal: same receipt, date and accounts."""
+        amount = row["map_tds"] - row["in_gl"]
+        debit = row["debits"][0]
+        return row | {
+            "is_posted": False,
+            "is_difference": True,
+            "credit_amount": amount,
+            "debits": [GlLine(account=debit.account, amount=amount)],
+            "problem": "the journal has two debit accounts, so the account of the difference is not known." if len(row["debits"]) > 1 else "",
+        }
+
+    @staticmethod
+    def _post_difference(row, user) -> None:
+        header = row["header"]
+        amount = row["credit_amount"]
+        GlTbDeltaPosting().execute(
+            header=GlAuthorisedVoucherPosting().execute(
+                tran_date=header.tran_date,
+                tran_id=GlHeader.objects.next_tds_tran_id(),
+                source=header.source,
+                narration=header.narration,
+                header_ym=header.ym,
+                line_specs=[
+                    GlAuthorisedVoucherLineSpec(account=account, amount=signed, line_description=header.narration, ym=header.ym, client_id=client_id)
+                    for account, signed, client_id in (
+                        (row["debits"][0].account, amount, None),
+                        (row["credit"].account, -amount, row["client_id"]),
+                    )
+                ],
+                created_by=user,
+                fy=header.fy,
+                book=header.book,
+            )
+        )
 
     @staticmethod
     def _problem(row, receipt) -> str:
@@ -72,11 +125,8 @@ class TdsPostingOrchestrator:
             return f"receipt {row['rct_ref']} is not in Receipts."
         if receipt.client.pk != row["client_id"]:
             return f"receipt {receipt.rct_ref} is of another client, {receipt.client.client_short_name}."
-        if row["map_tds"] != row["credit_amount"]:
-            return (
-                f"TDS in inv_rct_map is {indian_amount(row['map_tds'])}, "
-                f"in the entry {indian_amount(row['credit_amount'])}."
-            )
+        if row["map_tds"] < row["in_gl"] or row["map_tds"] > row["in_gl"] and not row["is_posted"]:
+            return f"TDS in inv_rct_map is {indian_amount(row['map_tds'])}, in GL {indian_amount(row['in_gl'])}."
         return ""
 
     def _row(self, header) -> dict:
@@ -85,6 +135,7 @@ class TdsPostingOrchestrator:
         credit = credits[0] if len(credits) == 1 else None
         return {
             "header": header,
+            "is_difference": False,
             "rct_ref": header.narration.removeprefix("TDS on ").strip(),
             "debits": [line for line in lines if line.amount > 0],
             "credit": credit,

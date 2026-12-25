@@ -79,8 +79,17 @@ class GlHeaderBase(models.Model):
 
 class GlHeaderQuerySet(models.QuerySet):
     def tds(self):
-        """The journals of tax the clients deducted: Dr tax deducted, Cr the client. One per receipt."""
+        """The journals of tax the clients deducted: Dr tax deducted, Cr the client. One per receipt, and one for each later difference."""
         return self.filter(source="Journal", tran_id__startswith="Journal TDS ")
+
+    def next_tds_tran_id(self):
+        numbers = [int(t.split()[-1]) for t in self.tds().values_list("tran_id", flat=True) if t.split()[-1].isdigit()]
+        return f"Journal TDS {max(numbers, default=0) + 1}"
+
+    def tds_in_gl(self, narrations):
+        """Narration, "TDS on <receipt no.>" -> the credit of all its TDS journals."""
+        found = self.tds().filter(narration__in=narrations, lines__amount__lt=0)
+        return {n: -total for n, total in found.values_list("narration").annotate(models.Sum("lines__amount")).order_by()}
 
 
 class GlHeader(GlHeaderBase):
