@@ -266,7 +266,7 @@ class PostJournalEntriesTests(TestCase):
         for no, (code, amount, who) in enumerate((("5", "81000.10", None), ("3", "-81000.10", client.pk)), 1):
             GlLine.objects.create(header=old, line_no=no, account_id=code, amount=amount, client_id=who)
         self.client.force_login(self.user)
-        base = reverse("bank_transactions_post_journal_entries") + "?source_ac=ICICI+CA+333333"
+        base = reverse("bank_transactions_post_journal_entries") + "?source_ac=ICICI+CA+333333&month=2025-05"
 
         def shown(step, show="to_post"):
             page = self.client.get(f"{base}&step={step}&show={show}")
@@ -359,10 +359,9 @@ class PostJournalEntriesTests(TestCase):
     def test_client_on_screen(self):
         line = self.client_line()
         self.client.force_login(self.user)
-        url = reverse("bank_transactions_post_journal_entries") + "?source_ac=ICICI+CA+333333"
-        fy = FiscalYear.objects.get()
+        url = reverse("bank_transactions_post_journal_entries") + "?source_ac=ICICI+CA+333333&month=2025-05"
         data = {"line": line.pk, f"client_{line.pk}": "Alpha", f"account_{line.pk}": "Receivable"}
-        filled = self.client.post(url, data | {"action": "fill", "fy": fy.pk, "source_ac": "ICICI CA 333333"})
+        filled = self.client.post(url, data | {"action": "fill", "row": line.pk})
         self.assertContains(filled, 'value="Alpha" list="clients"')
         self.assertRedirects(self.client.post(url, data | {"action": "post"}), url)
         posted = self.client.get(url + "&show=posted")
@@ -373,7 +372,7 @@ class PostJournalEntriesTests(TestCase):
 
     def test_screen_posts_and_lists(self):
         self.client.force_login(self.user)
-        url = reverse("bank_transactions_post_journal_entries") + "?source_ac=HDFC+CC+111111"
+        url = reverse("bank_transactions_post_journal_entries") + "?source_ac=HDFC+CC+111111&month=2025-05"
         pk = self.card_line.pk
         bad = self.client.post(url, {"action": "post", "line": pk, f"account_{pk}": "Travel"})
         self.assertContains(bad, "Travel is not in the Chart of Accounts.")
@@ -402,11 +401,14 @@ class PostJournalEntriesTests(TestCase):
         rule(applies_to="CARD", narration_text="AAAA", account=travel)
         rule(applies_to="CARD", narration_text="BBBB", account=software)
         rule(applies_to="OWN", narration_text="#03", account=software, cross_posting=True)
-        fy = FiscalYear.objects.get()
-        orchestrator = BankJournalPostingOrchestrator()
-        self.assertEqual(orchestrator.fill_accounts(fy=fy, source_ac=card), (3, 4))
-        self.assertEqual(orchestrator.fill_accounts(fy=fy, source_ac=card), (0, 4))
-        self.assertEqual(orchestrator.fill_accounts(fy=fy, source_ac=own), (1, 0))
+
+        def fill(account, typed=None):
+            pks = BankTransactionSource.objects.filter(source_ac=account).values_list("pk", flat=True)
+            return BankJournalPostingOrchestrator().fill_accounts(pks=pks, typed=typed)
+
+        self.assertEqual(fill(card), (3, 4))
+        self.assertEqual(fill(card), (0, 4))
+        self.assertEqual(fill(own), (1, 0))
 
         def filled(line):
             line.refresh_from_db()
@@ -428,10 +430,10 @@ class PostJournalEntriesTests(TestCase):
         # the user's own choices stay; a cleared account takes its rule again; posted lines are not touched
         chosen, posted = lines["SWIGGY LIMITED"], lines["SWIGGY POSTED"]
         typed = {chosen.pk: ("Software Expenses", False), posted.pk: ("Travelling Expenses", False)}
-        self.assertEqual(orchestrator.fill_accounts(fy=fy, source_ac=card, typed=typed), (1, 4))
-        self.assertEqual(orchestrator.fill_accounts(fy=fy, source_ac=card), (0, 4))
+        self.assertEqual(fill(card, typed=typed), (1, 4))
+        self.assertEqual(fill(card), (0, 4))
         self.assertEqual((filled(chosen), filled(posted)), (("Software Expenses", False),) * 2)
-        self.assertEqual(orchestrator.fill_accounts(fy=fy, source_ac=card, typed={chosen.pk: ("", False)}), (1, 4))
+        self.assertEqual(fill(card, typed={chosen.pk: ("", False)}), (1, 4))
         self.assertEqual(filled(chosen), ("Travelling Expenses", False))
         self.assertEqual(GlHeader.objects.count(), 1)
 
@@ -445,7 +447,7 @@ class PostJournalEntriesTests(TestCase):
         ]
         self.line(own, "3", "LOAN INTEREST", credit=9), self.line(own, "4", "PRINT.SHOP REFUND", debit=9)
         self.client.force_login(self.user)
-        url = reverse("bank_transactions_post_journal_entries") + "?source_ac=HDFC+SB+222222"
+        url = reverse("bank_transactions_post_journal_entries") + "?source_ac=HDFC+SB+222222&month=2025-05"
         page = self.client.get(url).context["page"]
         self.assertEqual([row["line"] for row in page if row["account"] == "Travelling Expenses"], hits)
         self.assertFalse(BankTransactionSource.objects.exclude(gl_account=None).exists())  # shown, not saved
@@ -565,7 +567,7 @@ class PostJournalEntriesTests(TestCase):
         BankTransactionSource.objects.filter(pk=later.pk).update(tran_date=date(2025, 5, 5))
         BankTransactionSource.objects.filter(pk=too_late.pk).update(tran_date=date(2025, 5, 13))
         self.client.force_login(self.user)
-        base = reverse("bank_transactions_post_journal_entries") + "?source_ac=ICICI+CA+333333"
+        base = reverse("bank_transactions_post_journal_entries") + "?source_ac=ICICI+CA+333333&month=2025-05"
         url = base + "&step=contra"
         page = self.client.get(url)
         self.assertEqual(
@@ -641,14 +643,38 @@ class PostJournalEntriesTests(TestCase):
         self.assertEqual([(c.pk, c.same_reference) for c in search([paid], {})[paid.pk]], [(same.pk, True)])
         self.assertEqual(search([near], {}), {})
 
+    def test_one_month_shown_and_filled(self):
+        self.client.force_login(self.user)
+        lines = BankTransactionSource.objects.filter(pk__in=(self.card_line.pk, self.refund.pk))
+        lines.update(narration="501X", gl_account=None)
+        lines.filter(pk=self.card_line.pk).update(tran_date=date(2025, 4, 30))
+        lines.filter(pk=self.refund.pk).update(tran_date=date(2025, 5, 1))
+        BankPostingRule.objects.create(
+            applies_to="CARD", narration_text="501X", account=ChartOfAccount.objects.get(account_name="Travelling Expenses")
+        )
+        BankPostingRule.objects.create(
+            applies_to="BANK", narration_text="501X", account=ChartOfAccount.objects.get(account_name="Travelling Expenses")
+        )
+        url = reverse("bank_transactions_post_journal_entries") + "?source_ac=HDFC+CC+111111&month=2025-04"
+        page = self.client.get(url)
+        self.assertContains(page, "30-04-2025")
+        self.assertNotContains(page, "01-05-2025")
+        self.client.post(url, {"action": "fill", "row": [row["line"].pk for row in page.context["page"]]})
+        self.assertEqual(
+            list(lines.order_by("tran_date").values_list("gl_account", flat=True)), ["Travelling Expenses", None]
+        )
+        for other in (url.replace("&month=2025-04", ""), url.replace("2025-04", "1999-01")):  # no month: no rows, no fill
+            self.assertContains(self.client.get(other), "Select a month.")
+            self.assertContains(self.client.post(other, {"action": "fill"}), "Select a month first")
+
     def test_fill_button_needs_no_tick(self):
         self.client.force_login(self.user)
-        url = reverse("bank_transactions_post_journal_entries") + "?source_ac=HDFC+CC+111111"
+        url = reverse("bank_transactions_post_journal_entries") + "?source_ac=HDFC+CC+111111&month=2025-05"
         BankPostingRule.objects.create(
             applies_to="BANK", narration_text="501X", account=ChartOfAccount.objects.get(account_name="Travelling Expenses")
         )
         BankTransactionSource.objects.filter(pk=self.card_line.pk).update(narration="501X")
-        data = {"action": "fill", "fy": FiscalYear.objects.get().pk, "source_ac": "HDFC CC 111111"}
+        data = {"action": "fill", "row": [self.card_line.pk, self.refund.pk]}
         typed = f"account_{self.refund.pk}"
         self.assertContains(self.client.post(url, data | {typed: "Nope"}), "Nope is not in the Chart")
         page = self.client.post(url, data | {typed: "Software Expenses"}, follow=True)

@@ -168,9 +168,9 @@ class BankJournalPostingOrchestrator:
         return self._result.removed
 
     @transaction.atomic
-    def fill_accounts(self, *, fy, source_ac, typed=None) -> tuple[int, int]:
+    def fill_accounts(self, *, pks, typed=None) -> tuple[int, int]:
         """
-        Fill account and cross posting on all lines of the account not yet posted; nothing is posted.
+        Fill account and cross posting on these lines, the rows on the screen; posted lines stay, nothing is posted.
 
         ``typed``: line pk -> (account name, cross posting) as the user left them on the screen; these are kept.
         Lines still blank take their rule from the rule book. Returns (lines changed, lines still without account).
@@ -178,8 +178,10 @@ class BankJournalPostingOrchestrator:
         lines = list(
             BankTransactionSource.objects.select_for_update(of=("self",))
             .select_related("source_ac")
-            .filter(source_ac=source_ac, tran_date__range=(max(fy.start_date, FIRST_DATE), fy.end_date))
+            .filter(pk__in=list(pks), tran_date__gte=FIRST_DATE)
         )
+        if not lines:
+            raise ValidationError("Select a month first; only the rows on the screen are filled.")
         entries = entries_for(lines)
         receipts = receipts_for(lines)  # these go to the control account
         chart = set(ChartOfAccount.objects.values_list("account_name", flat=True))

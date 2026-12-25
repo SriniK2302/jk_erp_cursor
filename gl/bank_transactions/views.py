@@ -738,6 +738,12 @@ def bank_transactions_import_commit_json(request):
     return JsonResponse({"ok": True, "stage": "commit", "message": result["message"], "inserted": result["inserted"]})
 
 
+def _month_of(fiscal_year, text):
+    """First day of the month for "2025-04"; None when it is blank or not in this year."""
+    months = calendar_months_in_fiscal_year(fiscal_year) if fiscal_year else []
+    return next((m["period_from"] for m in months if f"{m['period_from']:%Y-%m}" == text), None)
+
+
 @login_required
 def bank_transactions_post_journal_entries(request):
     """Choose the account of each bank line, post it to journal entries, and edit the posted ones."""
@@ -763,8 +769,7 @@ def bank_transactions_post_journal_entries(request):
                 )
             elif action == "fill":
                 changed, open_lines = orchestrator.fill_accounts(
-                    fy=get_object_or_404(FiscalYear, pk=request.POST.get("fy")),
-                    source_ac=get_object_or_404(SourceBankCashAc, source_ac=request.POST.get("source_ac")),
+                    pks=[int(pk) for pk in request.POST.getlist("row") if pk.isdigit()],  # the rows on the screen
                     typed={
                         int(pk): (name, f"cross_{pk}" in request.POST)
                         for key, name in request.POST.items()
@@ -772,7 +777,8 @@ def bank_transactions_post_journal_entries(request):
                     },
                 )
                 messages.success(
-                    request, f"GL accounts filled in {changed} transactions; {open_lines} have no account yet."
+                    request,
+                    f"GL accounts filled in {changed} transactions; {open_lines} have no account yet.",
                 )
             elif action == "remove":
                 messages.success(request, f"{orchestrator.remove(pks=pks)} journal entries removed.")
@@ -803,6 +809,7 @@ def bank_transactions_post_journal_entries(request):
     selected_account = next((a for a in accounts if a.source_ac == request.GET.get("source_ac")), None) or next(
         iter(accounts), None
     )
+    month = _month_of(selected_fy, request.GET.get("month"))
     show = request.GET.get("show", "to_post")
     step = request.GET.get("step") if request.GET.get("step") in STEPS else ""
     control = SalesLedgerSettings.get_solo().sales_ledger_control_account
@@ -811,9 +818,9 @@ def bank_transactions_post_journal_entries(request):
 
     rows = []
     to_do = dict.fromkeys(STEPS, 0)
-    if selected_account:
+    if selected_account and month:  # the user selects the month; nothing is shown before
         lines = BankTransactionSource.objects.filter(
-            source_ac=selected_account, tran_date__range=(selected_fy.start_date, selected_fy.end_date)
+            source_ac=selected_account, tran_date__year=month.year, tran_date__month=month.month
         ).select_related("source_ac", "contra__source_ac")
         lines = list(lines.order_by("tran_date", "pk"))
         entries = entries_for(lines)
@@ -889,6 +896,8 @@ def bank_transactions_post_journal_entries(request):
             "selected_fy": selected_fy,
             "accounts": accounts,
             "selected_account": selected_account,
+            "months": [m["period_from"] for m in calendar_months_in_fiscal_year(selected_fy)] if selected_fy else [],
+            "month": f"{month:%Y-%m}" if month else "",
             "show": show,
             "step": step,
             "only_line": only_line,

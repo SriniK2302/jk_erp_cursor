@@ -26,27 +26,32 @@
           {% for a in accounts %}<option value="{{ a.source_ac }}"{% if a == selected_account %} selected{% endif %}>{{ a.source_ac }}</option>{% endfor %}
         </select>
       </div>
+      <div class="sap-inline-field">
+        <label for="id_month">Month</label>
+        <select name="month" id="id_month" onchange="this.form.submit()">
+          <option value="">Select month</option>
+          {% for first_day in months %}{% with value=first_day|date:"Y-m" %}<option value="{{ value }}"{% if value == month %} selected{% endif %}>{{ first_day|date:"M Y" }}</option>{% endwith %}{% endfor %}
+        </select>
+      </div>
       <nav class="filter-line__tiles" aria-label="Posting steps, with the number of transactions still to post">
-        {% for value, label, count in step_tiles %}<a class="tile-link" href="?fy={{ selected_fy.pk }}&amp;source_ac={{ selected_account.source_ac|urlencode }}&amp;step={{ value }}&amp;show={{ show }}"{% if step == value %} aria-current="page"{% endif %}>{{ label }}{% if count is not None %} {{ count }}{% endif %}</a>{% endfor %}
+        {% for value, label, count in step_tiles %}<a class="tile-link" href="?fy={{ selected_fy.pk }}&amp;source_ac={{ selected_account.source_ac|urlencode }}&amp;month={{ month }}&amp;step={{ value }}&amp;show={{ show }}"{% if step == value %} aria-current="page"{% endif %}>{{ label }}{% if count is not None %} {{ count }}{% endif %}</a>{% endfor %}
       </nav>
       <nav class="filter-line__tiles" aria-label="Show">
-        {% for value, label in show_tiles %}<a class="tile-link" href="?fy={{ selected_fy.pk }}&amp;source_ac={{ selected_account.source_ac|urlencode }}&amp;step={{ step }}&amp;show={{ value }}"{% if show == value %} aria-current="page"{% endif %} title="{{ label }}" aria-label="{{ label }}"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{% if value == "posted" %}<circle cx="12" cy="12" r="9"/><polyline points="8 12.5 11 15.5 16 9.5"/>{% elif value == "to_post" %}<circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/>{% else %}<path d="M4 7h16"/><path d="M4 12h16"/><path d="M4 17h16"/>{% endif %}</svg></a>{% endfor %}
+        {% for value, label in show_tiles %}<a class="tile-link" href="?fy={{ selected_fy.pk }}&amp;source_ac={{ selected_account.source_ac|urlencode }}&amp;month={{ month }}&amp;step={{ step }}&amp;show={{ value }}"{% if show == value %} aria-current="page"{% endif %} title="{{ label }}" aria-label="{{ label }}"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{% if value == "posted" %}<circle cx="12" cy="12" r="9"/><polyline points="8 12.5 11 15.5 16 9.5"/>{% elif value == "to_post" %}<circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/>{% else %}<path d="M4 7h16"/><path d="M4 12h16"/><path d="M4 17h16"/>{% endif %}</svg></a>{% endfor %}
       </nav>
       <div class="filter-line__actions">
         {% if not only_line %}
         <button type="submit" name="action" value="post" class="button button-compact" form="post-entries">Post</button>
         <button type="submit" name="action" value="remove" class="button button-compact button-secondary" form="post-entries" formnovalidate onclick="return confirm('Remove the journal entries of the ticked transactions?')">Remove entry</button>
-        <button type="submit" name="action" value="fill" class="button button-compact button-secondary" form="post-entries" title="All transactions: blank accounts are filled from the Posting Rules; the accounts you chose are kept">Fill GL accounts</button>
+        <button type="submit" name="action" value="fill" class="button button-compact button-secondary" form="post-entries" title="Only the rows on the screen: blank accounts are filled from the Posting Rules; the accounts you chose are kept">Fill GL accounts</button>
         {% endif %}
         {% if step == "contra" %}<button type="submit" name="action" value="match" class="button button-compact" form="post-entries" formnovalidate>Match</button>{% endif %}
-        {% if only_line %}<a class="button button-compact button-secondary" href="?fy={{ selected_fy.pk }}&amp;source_ac={{ selected_account.source_ac|urlencode }}&amp;step={{ from_step|urlencode }}&amp;show={{ show }}">← Back to list</a>{% else %}<span class="muted">{{ page.paginator.count }} transactions</span>{% endif %}
+        {% if only_line %}<a class="button button-compact button-secondary" href="?fy={{ selected_fy.pk }}&amp;source_ac={{ selected_account.source_ac|urlencode }}&amp;month={{ month }}&amp;step={{ from_step|urlencode }}&amp;show={{ show }}">← Back to list</a>{% else %}<span class="muted">{{ page.paginator.count }} transactions</span>{% endif %}
       </div>
     </form>
 
     <form method="post" id="post-entries">
       {% csrf_token %}
-      <input type="hidden" name="fy" value="{{ selected_fy.pk }}">
-      <input type="hidden" name="source_ac" value="{{ selected_account.source_ac }}">
       <div class="table-wrap post-table-wrap">
         <table class="post-table">
           <thead>
@@ -65,7 +70,7 @@
           <tbody>
             {% for row in page %}
               <tr{% if row.is_posted %} class="posted-row"{% endif %}>
-                <td>{% if not row.receipt or row.client_receipt %}<input type="checkbox" name="line" value="{{ row.line.pk }}" aria-label="Tick"{% if row.contras and step != "contra" %} data-contra{% endif %}{% if row.ticked %} checked{% endif %}>{% endif %}</td>
+                <td><input type="hidden" name="row" value="{{ row.line.pk }}">{% if not row.receipt or row.client_receipt %}<input type="checkbox" name="line" value="{{ row.line.pk }}" aria-label="Tick"{% if row.contras and step != "contra" %} data-contra{% endif %}{% if row.ticked %} checked{% endif %}>{% endif %}</td>
                 <td>{{ row.line.tran_date|date:"d-m-Y" }}</td>
                 <td class="post-table__text" title="{{ row.line.narration }}">{{ row.line.narration }}</td>
                 <td class="num">{% if row.line.debit %}{{ row.line.debit|indian_amount }}{% endif %}</td>
@@ -87,7 +92,7 @@
                   <td><input type="text" name="account_{{ row.line.pk }}" value="{{ row.account }}" list="chart" aria-label="GL account" placeholder="Choose account"{% if row.rule %} title="Filled by rule: {{ row.rule.narration_text }}"{% endif %}></td>
                   <td><input type="checkbox" name="cross_{{ row.line.pk }}" value="1" aria-label="Cross posting"{% if row.cross %} checked{% endif %}></td>
                 {% endif %}
-                <td>{% if row.posted %}<details><summary>{% if row.is_posted %}<span class="posted-mark">✓ Posted</span> {% endif %}{{ row.line.journal_tran_id }}</summary>{% for book, sides in row.posted %}<strong>{{ book }}</strong>{% for side, name in sides %}<br>{{ side }} {{ name }}{% endfor %}<br>{% endfor %}{% if row.client_receipt %}Receipt {{ row.client_receipt.rct_ref }}{% endif %}{% if row.line.contra %}Contra {{ row.line.contra.journal_tran_id }}, {{ row.line.contra.source_ac_id }}{% endif %}</details>{% elif row.client_receipt %}Receipt {{ row.client_receipt.rct_ref }}{% elif row.contras and step != "contra" %}<a href="?fy={{ selected_fy.pk }}&amp;source_ac={{ selected_account.source_ac|urlencode }}&amp;step=contra&amp;show={{ show }}&amp;line={{ row.line.pk }}&amp;from={{ step }}">Possible contra</a>{% endif %}{% if row.old_entry %}Old entry: remove it, then post{% endif %}</td>
+                <td>{% if row.posted %}<details><summary>{% if row.is_posted %}<span class="posted-mark">✓ Posted</span> {% endif %}{{ row.line.journal_tran_id }}</summary>{% for book, sides in row.posted %}<strong>{{ book }}</strong>{% for side, name in sides %}<br>{{ side }} {{ name }}{% endfor %}<br>{% endfor %}{% if row.client_receipt %}Receipt {{ row.client_receipt.rct_ref }}{% endif %}{% if row.line.contra %}Contra {{ row.line.contra.journal_tran_id }}, {{ row.line.contra.source_ac_id }}{% endif %}</details>{% elif row.client_receipt %}Receipt {{ row.client_receipt.rct_ref }}{% elif row.contras and step != "contra" %}<a href="?fy={{ selected_fy.pk }}&amp;source_ac={{ selected_account.source_ac|urlencode }}&amp;month={{ month }}&amp;step=contra&amp;show={{ show }}&amp;line={{ row.line.pk }}&amp;from={{ step }}">Possible contra</a>{% endif %}{% if row.old_entry %}Old entry: remove it, then post{% endif %}</td>
               </tr>
               {% if step == "contra" %}{% for contra in row.contras %}
                 <tr class="contra-row">
@@ -102,7 +107,7 @@
                 </tr>
               {% endfor %}{% endif %}
             {% empty %}
-              <tr><td colspan="9" class="muted">{% if step == "contra" %}No contra found in the other bank accounts.{% else %}No transactions to show.{% endif %}</td></tr>
+              <tr><td colspan="9" class="muted">{% if not month %}Select a month.{% elif step == "contra" %}No contra found in the other bank accounts.{% else %}No transactions to show.{% endif %}</td></tr>
             {% endfor %}
           </tbody>
         </table>

@@ -4043,10 +4043,10 @@ button.ref-doc-category-chip:hover {
   font-variant-numeric: tabular-nums;
 }
 
-.post-table__text {
+.post-table td.post-table__text {
   max-width: 28rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .post-table tbody tr:hover td {
