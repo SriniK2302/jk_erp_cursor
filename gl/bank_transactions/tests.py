@@ -745,6 +745,32 @@ class PostJournalEntriesTests(TestCase):
             self.assertContains(self.client.get(other), "Select a month.")
             self.assertContains(self.client.post(other, {"action": "fill"}), "Select a month first")
 
+    def test_all_banks_and_all_months_are_shown_but_not_filled(self):
+        self.client.force_login(self.user)
+        base = reverse("bank_transactions_post_journal_entries")
+        card = BankTransactionSource.objects.filter(pk=self.card_line.pk)
+        card.update(narration="501X", gl_account=None, tran_date=date(2025, 4, 30))
+        BankPostingRule.objects.create(
+            applies_to="CARD", narration_text="501X", account=ChartOfAccount.objects.get(account_name="Travelling Expenses")
+        )
+        start = {"tran_date__range": (date(2025, 4, 1), date(2026, 3, 31))}
+        everything = set(BankTransactionSource.objects.filter(**start).values_list("pk", flat=True))
+
+        def shown(source_ac, month):
+            page = self.client.get(base, {"source_ac": source_ac, "month": month, "show": "all"})
+            return page, {row["line"].pk for row in page.context["page"]}
+
+        page, rows = shown("all", "all")
+        self.assertEqual(rows, everything)
+        self.assertContains(page, "<strong>HDFC CC 111111</strong>")
+        self.assertEqual(shown("all", "2025-04")[1], {self.card_line.pk})
+        one_card = set(BankTransactionSource.objects.filter(source_ac_id="HDFC CC 111111", **start).values_list("pk", flat=True))
+        self.assertEqual(shown("HDFC CC 111111", "all")[1], one_card)
+        self.assertLess(one_card, everything)
+        answer = self.client.post(f"{base}?source_ac=all&month=all", {"action": "fill", "row": list(rows)})
+        self.assertContains(answer, "Select one month first")
+        self.assertIsNone(card.get().gl_account)
+
     def test_fill_button_needs_no_tick(self):
         self.client.force_login(self.user)
         url = reverse("bank_transactions_post_journal_entries") + "?source_ac=HDFC+CC+111111&month=2025-05"

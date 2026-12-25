@@ -768,6 +768,8 @@ def bank_transactions_post_journal_entries(request):
                     request, str(orchestrator.match(pk=pks[0], contra_pk=contra_pks[0], user=request.user))
                 )
             elif action == "fill":
+                if request.GET.get("month") == "all":  # All is for looking; the user fills month by month
+                    raise ValidationError("Select one month first; Fill works on one month only.")
                 changed, open_lines = orchestrator.fill_accounts(
                     pks=[int(pk) for pk in request.POST.getlist("row") if pk.isdigit()],  # the rows on the screen
                     typed={
@@ -806,9 +808,11 @@ def bank_transactions_post_journal_entries(request):
         iter(fiscal_years), None
     )
     accounts = list(SourceBankCashAc.for_fy(selected_fy)) if selected_fy else []
+    all_accounts = request.GET.get("source_ac") == "all"
     selected_account = next((a for a in accounts if a.source_ac == request.GET.get("source_ac")), None) or next(
         iter(accounts), None
     )
+    all_months = request.GET.get("month") == "all"
     month = _month_of(selected_fy, request.GET.get("month"))
     show = request.GET.get("show", "to_post")
     step = request.GET.get("step") if request.GET.get("step") in STEPS else ""
@@ -818,10 +822,13 @@ def bank_transactions_post_journal_entries(request):
 
     rows = []
     to_do = dict.fromkeys(STEPS, 0)
-    if selected_account and month:  # the user selects the month; nothing is shown before
+    if selected_account and (month or all_months):  # the user selects the month, or All; nothing is shown before
         lines = BankTransactionSource.objects.filter(
-            source_ac=selected_account, tran_date__year=month.year, tran_date__month=month.month
+            source_ac__in=accounts if all_accounts else [selected_account],
+            tran_date__range=(selected_fy.start_date, selected_fy.end_date),
         ).select_related("source_ac", "contra__source_ac")
+        if month:
+            lines = lines.filter(tran_date__year=month.year, tran_date__month=month.month)
         lines = list(lines.order_by("tran_date", "pk"))
         entries = entries_for(lines)
         receipts = receipts_for(lines)
@@ -895,9 +902,9 @@ def bank_transactions_post_journal_entries(request):
             "fiscal_years": fiscal_years,
             "selected_fy": selected_fy,
             "accounts": accounts,
-            "selected_account": selected_account,
+            "source_ac": "all" if all_accounts else selected_account.source_ac if selected_account else "",
             "months": [m["period_from"] for m in calendar_months_in_fiscal_year(selected_fy)] if selected_fy else [],
-            "month": f"{month:%Y-%m}" if month else "",
+            "month": "all" if all_months else f"{month:%Y-%m}" if month else "",
             "show": show,
             "step": step,
             "only_line": only_line,
