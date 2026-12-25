@@ -12,6 +12,7 @@ urlpatterns = [
     path("reports/", views.reports_home, name="invoice_reports"),
     path("credit-notes/", views.credit_note_list, name="credit_notes"),
     path("unpaid-at-year-end/", views.unpaid_at_year_end, name="invoices_unpaid_at_year_end"),
+    path("earlier-invoices-received/", views.earlier_invoices_received, name="earlier_invoices_received"),
     path("receipts/", views.receipts_home, name="receipts"),
     path("next-invoice-no/", views.invoice_next_no, name="invoice_next_no"),
     path("new/", views.invoice_create, name="invoice_create"),

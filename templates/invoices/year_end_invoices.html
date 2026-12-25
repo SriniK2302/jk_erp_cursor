@@ -1,13 +1,13 @@
 {% extends "base.html" %}
 {% load indian_numbers %}
 
-{% block title %}Unpaid Invoices at Year End · JK ERP{% endblock %}
+{% block title %}{{ title }} · JK ERP{% endblock %}
 
 {% block content %}
 <div class="page post-page">
   <section class="home-frame">
     <header class="page-header post-page__head">
-      <h1>Unpaid Invoices at Year End</h1>
+      <h1>{{ title }}</h1>
       <a href="{% url 'sales_hub' %}">← Manage Invoices</a>
     </header>
 
@@ -22,10 +22,10 @@
       <nav class="filter-line__tiles" aria-label="Show">
         {% for value, label in show_tiles %}<a class="tile-link" href="?fy={{ selected_fy.pk }}&amp;show={{ value }}"{% if show == value %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}
       </nav>
-      {% if selected_fy %}<span class="muted">Post: reversal on {{ selected_fy.end_date|date:"d-m-Y" }}, posted again on {{ repost_date|date:"d-m-Y" }}</span>{% endif %}
+      {% if selected_fy %}<span class="muted">Post: {{ posting }}</span>{% endif %}
       <div class="filter-line__actions">
         <button type="submit" name="action" value="post" class="button button-compact" form="unpaid-invoices">Post</button>
-        <button type="submit" name="action" value="remove" class="button button-compact button-secondary" form="unpaid-invoices" onclick="return confirm('Remove both entries of the ticked invoices?')">Remove entries</button>
+        <button type="submit" name="action" value="remove" class="button button-compact button-secondary" form="unpaid-invoices" onclick="return confirm('Remove the entries of the ticked invoices?')">Remove entries</button>
       </div>
     </form>
 
@@ -41,10 +41,10 @@
               <th>Invoice</th>
               <th>Date</th>
               <th class="num">Invoice amount</th>
-              <th class="num">Received, with TDS</th>
-              <th class="num">Unpaid</th>
-              <th class="num">Fees in unpaid</th>
-              <th class="num">GST in unpaid</th>
+              <th class="num">Received{% if amount_label != "Unpaid" %} in the year{% endif %}, with TDS</th>
+              <th class="num">{{ amount_label }}</th>
+              <th class="num">Fees</th>
+              <th class="num">GST</th>
               <th>Entries</th>
             </tr>
           </thead>
@@ -56,8 +56,8 @@
                 <td>{{ row.invoice.invoice_no }}</td>
                 <td>{{ row.invoice.invoice_date|date:"d-m-Y" }}</td>
                 <td class="num">{{ row.gross|indian_amount }}</td>
-                <td class="num">{{ row.paid|indian_amount }}</td>
-                <td class="num">{{ row.unpaid|indian_amount }}</td>
+                <td class="num">{{ row.received|indian_amount }}</td>
+                <td class="num">{{ row.amount|indian_amount }}</td>
                 <td class="num">{{ row.fees|indian_amount }}</td>
                 <td class="num">{{ row.taxes|indian_amount }}</td>
                 <td class="post-table__text">{% if row.headers %}<span class="posted-mark">✓ Posted</span>{% for header in row.headers %}<br>{{ header.tran_date|date:"d-m-Y" }} {{ header.tran_id }}{% endfor %}{% endif %}{% if row.problem %}<br><strong>{{ row.problem }}</strong>{% endif %}</td>
@@ -67,7 +67,7 @@
             {% endfor %}
           </tbody>
           {% if rows %}<tfoot>
-            <tr><th></th><th colspan="5">{{ rows|length }} invoices</th><th class="num">{{ totals.unpaid|indian_amount }}</th><th class="num">{{ totals.fees|indian_amount }}</th><th class="num">{{ totals.taxes|indian_amount }}</th><th></th></tr>
+            <tr><th></th><th colspan="5">{{ rows|length }} invoices</th><th class="num">{{ totals.amount|indian_amount }}</th><th class="num">{{ totals.fees|indian_amount }}</th><th class="num">{{ totals.taxes|indian_amount }}</th><th></th></tr>
           </tfoot>{% endif %}
         </table>
       </div>

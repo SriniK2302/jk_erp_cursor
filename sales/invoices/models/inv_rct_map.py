@@ -14,9 +14,11 @@ class InvRctMapQuerySet(models.QuerySet):
         found = self.filter(receipt__in=receipts).values("receipt").annotate(total=models.Sum("tds"))
         return {row["receipt"]: row["total"] or 0 for row in found}
 
-    def received_by_invoice(self, invoices, *, up_to):
-        """Invoice pk -> received with TDS, from receipts dated on or before ``up_to``."""
+    def received_by_invoice(self, invoices, *, up_to, since=None):
+        """Invoice pk -> received with TDS, from receipts dated from ``since`` to ``up_to``."""
         found = self.filter(invoice__in=invoices, receipt__rct_date__lte=up_to)
+        if since:
+            found = found.filter(receipt__rct_date__gte=since)
         return {row["invoice"]: row["total"] or 0 for row in found.values("invoice").annotate(total=models.Sum("gross_paid"))}
 
 

@@ -125,6 +125,11 @@ def _build_voucher_line_specs(
     ]
 
 
+def invoice_legs(invoice: Invoice) -> list[GlAuthorisedVoucherLineSpec]:
+    """The entry of an invoice that is not in the ledger: client, fees, then the taxes."""
+    return _build_voucher_line_specs(_require_sales_ledger_settings(), invoice, "")
+
+
 class SalesGlJournalPosting:
     """Maps invoice + sales ledger settings → GL line specs; GL module writes the voucher."""
 

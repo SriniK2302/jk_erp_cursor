@@ -1288,14 +1288,14 @@ class SalesGlPostingTests(TestCase):
         url = reverse("invoices_unpaid_at_year_end")
         part, late = invoices[0], invoices[2]  # late: paid only after the year end
         page = http.get(url)
-        self.assertEqual({r["invoice"].pk: r["unpaid"] for r in page.context["rows"]}, {part.pk: 180, late.pk: 1180})
+        self.assertEqual({r["invoice"].pk: r["amount"] for r in page.context["rows"]}, {part.pk: 180, late.pk: 1180})
 
         def tb(year):
             return dict(TbTable.objects.filter(fiscal_year=year).values_list("account_code", "amount"))
 
         before = tb(this_year)
         post = {"fy": this_year.pk, "action": "post", "invoice": [part.pk]}
-        self.assertContains(http.post(url, post, follow=True), "1 invoices reversed and posted again, 180.00.")
+        self.assertContains(http.post(url, post, follow=True), "Entries of 1 invoices posted, 180.00.")
         reversal = GlHeader.objects.get(tran_id="Reversal FY26 FY26-PART")
         repost = GlHeader.objects.get(tran_id="Repost FY26 FY26-PART")
         self.assertEqual((reversal.tran_date, repost.tran_date), (date(2026, 3, 31), date(2026, 4, 1)))
@@ -1305,13 +1305,30 @@ class SalesGlPostingTests(TestCase):
         self.assertEqual({line.client_id for line in repost.lines.all()}, {self.client_row.pk, None})
         self.assertEqual(tb(this_year)[self.coa_recv.account_code], before[self.coa_recv.account_code] - 180)
         self.assertEqual(tb(next_year)[self.coa_recv.account_code], 180)
-        self.assertContains(http.post(url, post, follow=True), "FY26-PART is already reversed for FY26.")
+        self.assertContains(http.post(url, post, follow=True), "FY26-PART is already posted here for FY26.")
         InvRctMap.objects.filter(invoice=part).update(gross_paid=1100)
-        self.assertContains(http.get(url, {"show": "posted"}), "Posted for 180.00, now unpaid 80.00")
+        self.assertContains(http.get(url, {"show": "posted"}), "Posted for 180.00, now 80.00")
         http.post(url, {**post, "action": "remove"})
         self.assertFalse(GlHeader.objects.filter(tran_id__contains="FY26-PART").exists())
         self.assertEqual(tb(this_year), before)
         self.assertEqual(set(tb(next_year).values()), {0})
+
+        # an invoice of the earlier books, half received in FY26 and half later: only the half of FY26 is posted
+        old = self._gst_invoice(client=self.client_row, invoice_no="FY25-OLD")
+        Invoice.objects.filter(pk=old.pk).update(invoice_date=date(2025, 3, 1), status=InvoiceStatus.BOOKS)
+        for receipt in Receipt.objects.filter(rct_ref__in=["FY26-PART", "FY26-LATE"]):
+            InvRctMap.objects.create(invoice=old, receipt=receipt, gross_paid=590)
+        url, post = reverse("earlier_invoices_received"), {**post, "invoice": [old.pk]}
+        self.assertContains(http.post(url, post, follow=True), "Entries of 1 invoices posted, 590.00.")
+        entry = GlHeader.objects.get(tran_id="Received FY26 FY25-OLD")
+        self.assertEqual((entry.tran_date, entry.lines.first().client_id), (date(2026, 3, 31), self.client_row.pk))
+        self.assertEqual([line.amount for line in entry.lines.all()], [590, -500, -45, -45])
+        self.assertEqual(tb(this_year)[self.coa_recv.account_code], before[self.coa_recv.account_code] + 590)
+        self.assertContains(http.post(url, post, follow=True), "FY25-OLD is already posted here for FY26.")
+        InvRctMap.objects.filter(invoice=old).delete()
+        self.assertContains(http.get(url, {"show": "posted"}), "Posted for 590.00, now 0.00")
+        http.post(url, {**post, "action": "remove"})
+        self.assertEqual(tb(this_year), before)
 
     def test_earlier_books_invoice_posts_only_after_receipt_based_fees_are_reversed(self):
         FiscalYear.objects.filter(pk=self.fy.pk).update(fy_no="FY00")  # the label of 1-Apr-2099 to 31-Mar-2100

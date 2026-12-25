@@ -22,6 +22,10 @@ class InvoiceQuerySet(models.QuerySet):
         """Posted to GL and dated on or before ``day``."""
         return self.posted_to_gl(True).filter(invoice_date__lte=day)
 
+    def earlier_books(self):
+        """Dated before the ledger took invoices; their fees are posted when received."""
+        return self.posted_to_gl(False).filter(invoice_date__lt=GL_FROM)
+
     def use_filed_date(self, pk, filed_date):
         """Take the invoice date filed in GSTR-1. A later books date was the day it was released, so it is kept as that."""
         inv = self.select_for_update().get(pk=pk)
