@@ -857,7 +857,7 @@ def _coerce_for_pg(
 
 def _shorten_bank_account_name(raw: str) -> str:
     """
-    'HDFC SB 00581000000873' -> 'HDFC SB 000873'.
+    'HDFC SB 00000000123456' -> 'HDFC SB 123456'.
 
     Bank name + account type + last 6 digits of the account number. This is
     the naming convention already used for accounts in source_bank_cash_acs
