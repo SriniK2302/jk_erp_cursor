@@ -30,7 +30,7 @@
             {% for rule in rules %}
               <tr data-grid-row>
                 <td>{{ rule.get_applies_to_display }}</td>
-                <td>{{ rule.narration_text }}{% if rule.debit_only %} · Debit only{% endif %}</td>
+                <td>{{ rule.narration_text }}{% if rule.debit_only %} · Debit only{% endif %}{% if rule.comes_first %} · Comes first{% endif %}</td>
                 <td>{{ rule.account.account_name }}{% if rule.cross_posting %}{% if rule.account %} · {% endif %}Cross posting{% elif not rule.account %}You decide each time{% endif %}</td>
                 <td>{{ rule.remark }}</td>
                 <td class="col-actions">

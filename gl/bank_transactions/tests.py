@@ -457,6 +457,21 @@ class PostJournalEntriesTests(TestCase):
         self.assertEqual(line.reference_numbers, {"23456789", "76543210"})
         self.assertEqual(BankTransactionSource(reference="000000000000000").reference_numbers, set())
 
+    def test_travel_in_the_remark_beats_longer_words(self):
+        accounts = {a.account_name: a for a in ChartOfAccount.objects.all()}
+        food, travel = accounts["Software Expenses"], accounts["Travelling Expenses"]
+        for text, account, first in (("BREAKFAST", food, False), ("LUNCH", food, False), ("#TAXI", food, False), ("TRAVEL", travel, True)):
+            BankPostingRule.objects.create(applies_to="OWN", narration_text=text, account=account, comes_first=first)
+        book = BankPostingRule.book()
+
+        def found(narration):
+            return BankPostingRule.find(book, self.line(self.own_line.source_ac, "9", narration, credit=5)).account
+
+        self.assertEqual(found("UPI-CAFE-A@B-123-LUNCH"), food)
+        self.assertEqual(found("UPI-CAFE-A@B-123-LUNCH IN TRAVEL"), travel)
+        self.assertEqual(found("UPI-CAFE-A@B-123-BREAKFAST ON TRAVEL"), travel)
+        self.assertEqual(found("UPI-ABC TRAVELS-A@B-123-TAXI"), food)  # TRAVEL is only in the name
+
     def test_rule_screens(self):
         self.client.force_login(self.user)
         new = reverse("bank_transactions_posting_rule_create")

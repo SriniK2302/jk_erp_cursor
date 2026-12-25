@@ -28,6 +28,7 @@ class BankPostingRule(models.Model):
     )
     cross_posting = models.BooleanField(default=False)
     debit_only = models.BooleanField(default=False, db_default=False)  # only money received
+    comes_first = models.BooleanField(default=False, db_default=False)  # a word in the payer's remark that beats the other rules
     remark = models.CharField(max_length=200, blank=True, default="")
     updated_on = models.DateTimeField(auto_now=True)
 
@@ -69,15 +70,21 @@ class BankPostingRule(models.Model):
 
     @staticmethod
     def find(book, line):
-        """The rule with the longest text wins; two equally long rules that disagree give none."""
+        """
+        The rule with the longest text wins; two equally long rules that disagree give none.
+
+        A ``comes_first`` rule, like TRAVEL, beats them: "LUNCH IN TRAVEL" is travel, not lunch. It looks only in the
+        remark at the end of a UPI narration, not in the name of the payee (ABC TRAVELS).
+        """
         # some card statement PDFs give a space as "(cid:1)"
         narration = re.sub(r"\(cid:\d+\)|#", "", line.narration or "").upper()
         text = _letters_and_digits(narration)
+        remark = _letters_and_digits(narration.rsplit("-", 1)[-1]) if narration.startswith("UPI-") else text
         hits = [
-            (size, rule)
+            ((rule.comes_first, size), rule)
             for pattern, size, rule in book.get(line.source_ac.rule_scope, ())
             if (line.net_debit > 0 or not rule.debit_only)
-            and pattern.search(narration if rule.is_abbreviation else text)
+            and pattern.search(narration if rule.is_abbreviation else remark if rule.comes_first else text)
         ]
         if not hits:
             return None

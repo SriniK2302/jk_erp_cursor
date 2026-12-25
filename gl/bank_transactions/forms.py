@@ -66,8 +66,8 @@ class BankPostingRuleForm(forms.ModelForm):
 
     class Meta:
         model = BankPostingRule
-        fields = ["applies_to", "narration_text", "account", "debit_only", "cross_posting", "remark"]
-        labels = {"narration_text": "Narration has", "cross_posting": "Cross posting", "debit_only": "Debit only"}
+        fields = ["applies_to", "narration_text", "account", "debit_only", "comes_first", "cross_posting", "remark"]
+        labels = {"narration_text": "Narration has", "cross_posting": "Cross posting", "debit_only": "Debit only", "comes_first": "Comes first"}
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
