@@ -84,7 +84,7 @@ def _build_voucher_line_specs(
         (
             settings.sales_ledger_control_account,
             gl_amount_rounded(gross),
-            "Professional fee receivable",
+            settings.sales_ledger_control_account.account_name,
         ),
         (
             settings.service_income_account,

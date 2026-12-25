@@ -140,7 +140,6 @@ class BankJournalPostingOrchestrator:
         self._result = PostingResult()
         self._accounts = {a.account_name: a for a in ChartOfAccount.objects.all()}
         self._accounts_lower = {name.lower(): a for name, a in self._accounts.items()}
-        self._control = SalesLedgerSettings.get_solo().sales_ledger_control_account
         clients = {pk: name.strip() for pk, name in (clients or {}).items() if name.strip()}
         by_name = {c.client_short_name: c for c in Client.objects.filter(client_short_name__in=clients.values())}
         errors = []
@@ -221,8 +220,13 @@ class BankJournalPostingOrchestrator:
         self._lines = {line.pk: line for line in lines}
         self._entries = entries_for(lines)
         self._receipts = receipts_for(lines)
+        self._control = SalesLedgerSettings.get_solo().sales_ledger_control_account
         for pk, entries in self._entries.items():
-            if pk in self._receipts and not with_receipts:
+            # an old entry credits the client's own account; Post moves it to the control account
+            steps = steps_of(
+                self._lines[pk], entries=entries, receipt=self._receipts.get(pk), contras=[], control=self._control
+            )
+            if steps.get("receipts") and not with_receipts:
                 raise ValidationError(f"{self._lines[pk].journal_tran_id} is a client receipt; remove its entry first.")
             if pk not in self._receipts and is_receipt(entries):
                 raise ValidationError("A ticked transaction is a fee receipt; it is posted from Receipts.")

@@ -75,7 +75,7 @@
                 <td class="post-table__text" title="{{ row.line.narration }}">{{ row.line.narration }}</td>
                 <td class="num">{% if row.line.debit %}{{ row.line.debit|indian_amount }}{% endif %}</td>
                 <td class="num">{% if row.line.credit %}{{ row.line.credit|indian_amount }}{% endif %}</td>
-                {% if row.receipt %}
+                {% if row.receipt and not row.old_entry %}
                   <td class="post-table__text">{{ row.client }}</td>
                   <td class="post-table__text">{{ row.account }}</td>
                   <td></td>
@@ -92,7 +92,7 @@
                   <td><input type="text" name="account_{{ row.line.pk }}" value="{{ row.account }}" list="chart" aria-label="GL account" placeholder="Choose account"{% if row.rule %} title="Filled by rule: {{ row.rule.narration_text }}"{% endif %}></td>
                   <td><input type="checkbox" name="cross_{{ row.line.pk }}" value="1" aria-label="Cross posting"{% if row.cross %} checked{% endif %}></td>
                 {% endif %}
-                <td>{% if row.posted %}<details><summary>{% if row.is_posted %}<span class="posted-mark">✓ Posted</span> {% endif %}{{ row.line.journal_tran_id }}</summary>{% for book, sides in row.posted %}<strong>{{ book }}</strong>{% for side, name in sides %}<br>{{ side }} {{ name }}{% endfor %}<br>{% endfor %}{% if row.client_receipt %}Receipt {{ row.client_receipt.rct_ref }}{% endif %}{% if row.line.contra %}Contra {{ row.line.contra.journal_tran_id }}, {{ row.line.contra.source_ac_id }}{% endif %}</details>{% elif row.client_receipt %}Receipt {{ row.client_receipt.rct_ref }}{% elif row.contras and step != "contra" %}<a href="?fy={{ selected_fy.pk }}&amp;source_ac={{ selected_account.source_ac|urlencode }}&amp;month={{ month }}&amp;step=contra&amp;show={{ show }}&amp;line={{ row.line.pk }}&amp;from={{ step }}">Possible contra</a>{% endif %}{% if row.old_entry %}Old entry: remove it, then post{% endif %}</td>
+                <td>{% if row.posted %}<details><summary>{% if row.is_posted %}<span class="posted-mark">✓ Posted</span> {% endif %}{{ row.line.journal_tran_id }}</summary>{% for book, sides in row.posted %}<strong>{{ book }}</strong>{% for side, name in sides %}<br>{{ side }} {{ name }}{% endfor %}<br>{% endfor %}{% if row.client_receipt %}Receipt {{ row.client_receipt.rct_ref }}{% endif %}{% if row.line.contra %}Contra {{ row.line.contra.journal_tran_id }}, {{ row.line.contra.source_ac_id }}{% endif %}</details>{% elif row.client_receipt %}Receipt {{ row.client_receipt.rct_ref }}{% elif row.contras and step != "contra" %}<a href="?fy={{ selected_fy.pk }}&amp;source_ac={{ selected_account.source_ac|urlencode }}&amp;month={{ month }}&amp;step=contra&amp;show={{ show }}&amp;line={{ row.line.pk }}&amp;from={{ step }}">Possible contra</a>{% endif %}{% if row.old_entry %}Old entry: Post moves it to {{ control_account.account_name }}{% endif %}</td>
               </tr>
               {% if step == "contra" %}{% for contra in row.contras %}
                 <tr class="contra-row">

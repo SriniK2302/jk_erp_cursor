@@ -8,6 +8,7 @@ from django.urls import reverse
 
 from config.models import ChartOfAccount, SalesLedgerSettings
 from gl.journal.models import GlHeader, GlHeaderKs, GlLine, GlLineKs, TbTable, TbTableMonth
+from gl.journal.posting import GlTbDeltaPosting
 
 from gl.fiscal_years.models import FiscalYear
 from sales.client_classifications.models import ClientClassification
@@ -277,7 +278,7 @@ class PostJournalEntriesTests(TestCase):
         self.assertEqual(shown("contra"), ([paid.pk], counts))
         self.assertEqual(shown("receipts"), ([line.pk], counts))
         self.assertEqual(shown("others"), ([paid.pk, charge.pk], counts))
-        self.assertContains(self.client.get(base + "&step=receipts"), "Old entry: remove it, then post")
+        self.assertContains(self.client.get(base + "&step=receipts"), "Old entry: Post moves it to Receivable")
         self.assertContains(self.client.get(base + "&step=others"), "Possible contra")
         # the old entry is still open work, so it is not marked as posted
         self.assertEqual(shown(""), ([line.pk, paid.pk, charge.pk], counts))
@@ -300,7 +301,7 @@ class PostJournalEntriesTests(TestCase):
         def press(action, step="receipts"):
             page = self.client.get(f"{base}&step={step}")
             hidden = {f"client_{line.pk}": "Alpha"}
-            self.assertEqual(f'name="client_{line.pk}" value="Alpha"' in page.content.decode(), action == "post")
+            self.assertContains(page, f'name="client_{line.pk}" value="Alpha"')
             return self.client.post(f"{base}&step={step}", {"action": action, "line": line.pk} | hidden, follow=True)
 
         self.assertContains(press("remove"), "1 journal entries removed")
@@ -341,6 +342,36 @@ class PostJournalEntriesTests(TestCase):
         self.assertFalse(GlHeader.objects.exists())
         self.post_client(line, "Alpha")
         self.assertEqual(Receipt.objects.count(), 1)
+
+    def test_post_moves_an_old_receipt_entry_to_the_control_account(self):
+        line = self.client_line()
+        fee = self.receipt("ALPH 1")
+        fee.link_bank_line(line)
+        client = Client.objects.get(client_code="ALPH")
+        old = GlHeader.objects.create(
+            tran_date=line.tran_date, tran_id="BT 900", source="Bank", fy="FY26", status="fresh", created_by=self.user
+        )
+        for no, (code, amount) in enumerate((("5", "81000.10"), ("3", "-81000.10")), 1):  # the client on both sides
+            GlLine.objects.create(header=old, line_no=no, account_id=code, amount=amount, client_id=client.pk)
+        GlHeader.objects.filter(pk=old.pk).update(status="authorised")
+        old.refresh_from_db()
+        GlTbDeltaPosting().execute(header=old)
+        for wrong in (lambda: self.post(line, "Travelling Expenses"), lambda: self.post_client(line, "Beta")):
+            with self.assertRaisesMessage(ValidationError, "matched with receipt ALPH 1"):
+                wrong()
+
+        self.client.force_login(self.user)
+        url = reverse("bank_transactions_post_journal_entries") + "?source_ac=ICICI+CA+333333&month=2025-05&step=receipts"
+        self.assertContains(self.client.get(url), f'name="client_{line.pk}" value="Alpha"')
+        self.client.post(url, {"action": "post", "line": line.pk, f"client_{line.pk}": "Alpha"})
+        self.assertEqual(
+            list(GlLine.objects.order_by("line_no").values_list("account__account_name", "client_id")),
+            [("ICICI 333333", None), ("Receivable", client.pk)],
+        )
+        self.assertEqual(Receipt.objects.get(), fee)
+        self.assert_tb_is_ledger()
+        with self.assertRaisesMessage(ValidationError, "remove its entry first"):
+            self.post_client(line, "Alpha")
 
     def test_client_receipt_refused(self):
         line = self.client_line()
