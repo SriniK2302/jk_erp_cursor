@@ -195,9 +195,9 @@ class BankJournalPostingOrchestrator:
             name = name.strip()
             if name and name != before[0] and name not in chart:
                 raise ValidationError(f"{name} is not in the Chart of Accounts.")
-            if not name and not cross:
+            if not name:
                 rule = BankPostingRule.find(book, line)
-                if rule is not None:
+                if rule is not None and (rule.cross_posting or not cross):  # a cross tick the rule does not have is the user's
                     name, cross = rule.outcome
             if (name, cross) != before:
                 line.gl_account = name or None

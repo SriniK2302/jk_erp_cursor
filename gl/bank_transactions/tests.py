@@ -466,6 +466,11 @@ class PostJournalEntriesTests(TestCase):
         self.assertEqual((filled(chosen), filled(posted)), (("Software Expenses", False),) * 2)
         self.assertEqual(fill(card, typed={chosen.pk: ("", False)}), (1, 4))
         self.assertEqual(filled(chosen), ("Travelling Expenses", False))
+        # a rule gets its account later: lines already ticked Cross by it take the account; a tick of the user stays
+        BankPostingRule.objects.filter(narration_text="NETFLIX").update(account=software)
+        self.assertEqual(fill(card, typed={chosen.pk: ("", True)}), (2, 4))
+        self.assertEqual(filled(lines["NET(cid:1)FLIX"]), ("Software Expenses", True))
+        self.assertEqual(filled(chosen), (None, True))
         self.assertEqual(GlHeader.objects.count(), 1)
 
     def test_interest_rule_is_shown_on_selecting_the_account(self):

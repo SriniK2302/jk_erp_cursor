@@ -858,7 +858,7 @@ def bank_transactions_post_journal_entries(request):
         row["ticked"] = str(line.pk) in ticked or str(line.pk) == only_line
         rule = BankPostingRule.find(book, line)
         account, cross = line.gl_account or "", line.is_cross_posted
-        if rule and not (account or cross or row["entries"]):
+        if rule and not (account or row["entries"]) and (rule.cross_posting or not cross):
             account, cross = rule.outcome  # shown at once; Fill or Post saves it
         row["rule"] = rule if rule and rule.outcome == (account, cross) else None
         row["account"] = typed.get(f"account_{line.pk}", account)
