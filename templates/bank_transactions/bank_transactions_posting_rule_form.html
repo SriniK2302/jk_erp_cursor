@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+
+{% block title %}{% if rule %}Edit Posting Rule{% else %}Add Posting Rule{% endif %} · JK ERP{% endblock %}
+
+{% block content %}
+<div class="page">
+  <section class="home-frame">
+    <header class="page-header">
+      <h1>{% if rule %}Edit Posting Rule{% else %}Add Posting Rule{% endif %}</h1>
+    </header>
+
+    <form method="post" class="sap-form" novalidate>
+      {% csrf_token %}
+      {% for error in form.non_field_errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+      {% for field in form %}
+        <div class="sap-row">
+          <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+          <div class="sap-control">
+            {{ field }}
+            {% for error in field.errors %}<span class="field-error">{{ error }}</span>{% endfor %}
+          </div>
+        </div>
+      {% endfor %}
+      <div class="sap-actions">
+        <a href="{% url 'bank_transactions_posting_rules' %}" class="button button-secondary">Cancel</a>
+        <button type="submit" class="button">Save</button>
+      </div>
+    </form>
+  </section>
+</div>
+{% endblock %}

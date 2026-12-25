@@ -1,13 +1,12 @@
 {% extends "base.html" %}
 
-{% block title %}Import · Bank Transactions Source · JK ERP{% endblock %}
+{% block title %}Import · Bank Transactions · JK ERP{% endblock %}
 
 {% block content %}
 <div class="page">
   <section class="home-frame">
     <header class="page-header">
-      <h1>Import into Bank Transactions Source</h1>
-      <p class="muted">Select a workbook and sheet. Columns are matched automatically (tran date, value date, narration, debit, credit, reference, closing balance, source AC).</p>
+      <h1>Import into Bank Transactions</h1>
     </header>
 
     <div class="utility-form-stack">
@@ -48,7 +47,7 @@
       <p class="muted" id="bti-commit-result" aria-live="polite"></p>
     </div>
 
-    <p class="muted"><a href="{% url 'bank_transactions_hub' %}">← Back to Bank Transactions Source</a></p>
+    <p class="muted"><a href="{% url 'bank_transactions_hub' %}">← Back to Bank Transactions</a></p>
   </section>
 </div>
 {% endblock %}

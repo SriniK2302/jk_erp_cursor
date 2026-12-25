@@ -14,7 +14,7 @@
     {% if fiscal_years %}
       <form method="get" class="sap-form" action="{% url 'invoice_reports_sales_ledger_tb' %}">
         <div class="sap-row">
-          <label for="id_fy">Fiscal period (by invoice date)</label>
+          <label for="id_fy">Financial year (by invoice date)</label>
           <div class="sap-control">
             <select name="fy" id="id_fy" class="input-medium" required>
               {% for fy in fiscal_years %}
@@ -112,7 +112,7 @@
                 <td colspan="3" class="muted"><strong>Current period</strong> — {{ selected_fy.start_date|date:"Y-m-d" }} to {{ selected_fy.end_date|date:"Y-m-d" }}</td>
               </tr>
               {% if tb.period_invoice_count == 0 %}
-                <tr><td colspan="3" class="muted">No invoices in this fiscal period.</td></tr>
+                <tr><td colspan="3" class="muted">No invoices in this financial year.</td></tr>
               {% else %}
                 {% for row in tb.period.client_rows %}
                   <tr>
@@ -152,7 +152,7 @@
         </div>
       {% endif %}
     {% else %}
-      <p class="muted">No fiscal years are defined yet. Add them under <a href="{% url 'fiscal_years' %}">Setup → GL → Fiscal years</a>.</p>
+      <p class="muted">No financial years are defined yet. Add them under <a href="{% url 'fiscal_years' %}">Setup → GL → Financial years</a>.</p>
     {% endif %}
 
     <p class="muted" style="margin-top: 1.25rem;">

@@ -351,7 +351,7 @@ def engagement_division_documentation_maps(request, division_pk):
                     request,
                     (
                         "Selected source division is invalid. Choose one with the same "
-                        "client, service, and fiscal year."
+                        "client, service, and financial year."
                     ),
                 )
                 return redirect(

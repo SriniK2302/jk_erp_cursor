@@ -78,7 +78,7 @@ def send_engagement_team_assignment_email(
         f"Dear {tm.first_name} {tm.last_name},\n\n"
         f"You have been assigned to this engagement:\n\n"
         f"Client: {e.client.display_name}\n"
-        f"Fiscal year: {e.fiscal_year.fy_no}\n"
+        f"Financial year: {e.fiscal_year.fy_no}\n"
         f"Service: {e.service.service_desc}\n"
         f"Planned period: {assignment.planned_start.isoformat()} to {assignment.planned_finish.isoformat()}\n\n"
         f"This message was sent from JK ERP.\n"
@@ -124,7 +124,7 @@ def send_division_team_assignment_email(
         f"Dear {tm.first_name} {tm.last_name},\n\n"
         f"You have been assigned to this engagement division:\n\n"
         f"Client: {e.client.display_name}\n"
-        f"Fiscal year: {e.fiscal_year.fy_no}\n"
+        f"Financial year: {e.fiscal_year.fy_no}\n"
         f"Service: {e.service.service_desc}\n"
         f"Division: {div.division_name}\n"
         f"Planned period: {assignment.planned_start.isoformat()} to {assignment.planned_finish.isoformat()}\n\n"
@@ -255,7 +255,7 @@ def _build_division_work_area_confirmation_mail(
         "For future notifications, wording may differ as per policy.",
         "",
         "Client: " + engagement.client.display_name,
-        "Fiscal year: " + engagement.fiscal_year.fy_no,
+        "Financial year: " + engagement.fiscal_year.fy_no,
         "Service: " + engagement.service.service_desc,
         "Division: " + division.division_name,
         "",

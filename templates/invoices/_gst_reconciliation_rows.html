@@ -1,0 +1,82 @@
+{% if line.kind == "other_date" %}
+<form method="post" onsubmit="return confirm('Use the GSTR-1 date for the selected invoices? Entries in the ledger are not changed.')">
+  {% csrf_token %}
+  <input type="hidden" name="action" value="use_filed_dates">
+  <input type="hidden" name="fy" value="{{ selected_fy.fy_no }}">
+{% endif %}
+<div class="table-wrap">
+  <table class="data-grid data-grid-wrap" aria-label="{{ line.label }}">
+    <thead>
+      <tr>
+        {% if line.kind == "other_date" %}
+          <th><input type="checkbox" aria-label="Select all" onclick="this.closest('table').querySelectorAll('[name=invoice]').forEach(c => c.checked = this.checked)"></th>
+          <th>Invoice no</th><th>Client</th><th class="num">Taxable value</th><th>Date in books</th><th>Date in GSTR-1</th>
+        {% elif line.kind == "only_filed" %}
+          <th>Invoice no</th><th>Date</th><th>GSTIN</th><th class="num">Taxable value</th><th>In books with same GSTIN, date and value</th><th>If not the same bill</th>
+        {% elif line.kind == "not_filed" %}
+          <th>Invoice no</th><th>Date</th><th>Client</th><th class="num">Taxable value</th>
+        {% elif line.kind == "gstin" %}
+          <th>Invoice no</th><th>Date</th><th>Client</th><th class="num">Taxable value</th><th>GSTIN</th>
+        {% elif line.kind == "value_differs" %}
+          <th>Invoice no in GSTR-1</th><th>Client and invoices in books</th><th class="num">Difference</th><th>Note</th><th>Link</th>
+        {% else %}
+          <th>Quarter</th><th>Invoices</th><th class="num">Difference</th><th>Note</th>
+        {% endif %}
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in line.rows %}
+        <tr>
+          {% if line.kind == "other_date" %}
+            <td><input type="checkbox" name="invoice" value="{{ row.pk|stringformat:"d" }}" aria-label="Select {{ row.no }}"></td>
+            <td>{{ row.no }}</td><td>{{ row.client }}</td><td class="num">{{ row.value|floatformat:"2g" }}</td><td>{{ row.date|date:"d-m-Y" }}</td><td>{{ row.gst_date|date:"d-m-Y" }}</td>
+          {% elif line.kind == "only_filed" %}
+            <td>{{ row.no }}</td><td>{{ row.date|date:"d-m-Y" }}</td><td>{{ row.gstin }}</td><td class="num">{{ row.value|floatformat:"2g" }}</td>
+            <td>
+              {% for inv in row.alike %}
+                <form method="post">
+                  {% csrf_token %}
+                  <input type="hidden" name="action" value="link_alike">
+                  <input type="hidden" name="fy" value="{{ selected_fy.fy_no }}">
+                  <input type="hidden" name="filed" value="{{ row.pk|stringformat:"d" }}">
+                  <button type="submit" class="button" name="invoice" value="{{ inv.pk|stringformat:"d" }}">Link {{ inv.no }}</button>
+                </form>
+              {% empty %}None{% endfor %}
+              {% if row.again %}<br>This number is filed more than once.{% endif %}
+            </td>
+            <td>
+              <details>
+                <summary>Other options</summary>
+                <a href="{% url 'invoice_gst_link' row.pk %}?fy={{ selected_fy.fy_no|urlencode }}">Link to several invoices</a>
+                <form method="post">
+                  {% csrf_token %}
+                  <input type="hidden" name="action" value="add_filed">
+                  <input type="hidden" name="fy" value="{{ selected_fy.fy_no }}">
+                  <input type="hidden" name="filed" value="{{ row.pk|stringformat:"d" }}">
+                  <select name="service" class="input-medium" style="max-width: 100%" required aria-label="Service for {{ row.no }}">
+                    <option value="">Select service</option>
+                    {% for service in services %}<option value="{{ service.pk|stringformat:"d" }}">{{ service.service_desc }}</option>{% endfor %}
+                  </select>
+                  <button type="submit" class="button">Add as a new invoice</button>
+                </form>
+              </details>
+            </td>
+          {% elif line.kind == "not_filed" %}
+            <td>{{ row.no }}</td><td>{{ row.date|date:"d-m-Y" }}</td><td>{{ row.client }}</td><td class="num">{{ row.value|floatformat:"2g" }}</td>
+          {% elif line.kind == "gstin" %}
+            <td>{{ row.no }}</td><td>{{ row.date|date:"d-m-Y" }}</td><td>{{ row.client }}</td><td class="num">{{ row.value|floatformat:"2g" }}</td><td>{{ row.note }}</td>
+          {% elif line.kind == "value_differs" %}
+            <td>{{ row.no }}</td><td>{{ row.client }}</td><td class="num">{{ row.value|floatformat:"2g" }}</td><td>{{ row.note }}</td>
+            <td><a href="{% url 'invoice_gst_link' row.pk %}?fy={{ selected_fy.fy_no|urlencode }}">Link invoices</a></td>
+          {% else %}
+            <td>{{ row.no }}</td><td>{{ row.client }}</td><td class="num">{{ row.value|floatformat:"2g" }}</td><td>{{ row.note }}</td>
+          {% endif %}
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% if line.kind == "other_date" %}
+  <p><button type="submit" class="button">Use GSTR-1 date for selected</button></p>
+</form>
+{% endif %}

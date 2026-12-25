@@ -4,6 +4,7 @@ from io import BytesIO
 from unittest.mock import MagicMock, patch
 
 from django.contrib.auth import get_user_model
+from django.db import connection
 from django.test import Client as HttpClient
 from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
@@ -12,7 +13,7 @@ from config.models import ChartOfAccount, SalesLedgerSettings
 from gl.fiscal_years.models import FiscalYear
 from gl.journal.models import GlHeader, GlLine, TbTable, TbTableMonth
 from sales.client_classifications.models import ClientClassification
-from sales.clients.models import Client
+from sales.clients.models import Client, ClientGst
 from sales.invoices.sales_gl_posting import bulk_post_fresh_invoices_to_gl
 from sales.invoices.amount_words import rupees_in_words
 from sales.invoices.narration_build import (
@@ -24,13 +25,34 @@ from sales.services.models import Service
 from sales.udins.models import Udin
 
 from sales.invoices.gstr1_export import gstr1_export_http_response
+from sales.invoices.gst_reconciliation import ALL_YEARS, filed_invoice_orchestrator, reconcile
 from sales.invoices.gstr1_invoice_list import (
     compute_gstr1_invoice_list,
     window_for_fy_month,
 )
 from sales.invoices.monthly_invoice_summary import compute_monthly_invoice_summary
-from sales.invoices.models import Invoice, InvoiceLine, InvoiceStatus
+from sales.invoices.models import (
+    CreditNote,
+    GstInvoiceLink,
+    GstPortalInvoice,
+    Invoice,
+    InvoiceLine,
+    InvoiceServiceLine,
+    InvoiceStatus,
+    InvoiceTaxLine,
+    InvRctMap,
+)
 from sales.invoices.sales_ledger_tb import compute_sales_ledger_tb
+
+
+def add_line(*, invoice, line_no, line_type, line_base_amount, percentage, item_amount, line_description=""):
+    """Store one display line in the real tables (InvoiceLine is a read-only view)."""
+    if line_type == "Service":
+        InvoiceServiceLine.objects.create(invoice=invoice, line_no=line_no, service=invoice.service,
+                                          taxable_value=item_amount)
+    else:
+        InvoiceTaxLine.objects.create(invoice_line=invoice.service_lines.first(), tax_component=line_type,
+                                      base_amount=line_base_amount, rate=percentage, amount=item_amount)
 
 
 class RupeesInWordsTests(SimpleTestCase):
@@ -283,6 +305,11 @@ class CreateInvoiceFromUdinTests(TestCase):
 
 
 class InvoiceFormViewTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        with connection.schema_editor() as editor:  # a table this app does not manage
+            editor.create_model(CreditNote)
+
     def setUp(self):
         reload_narration_templates()
         User = get_user_model()
@@ -327,7 +354,7 @@ class InvoiceFormViewTests(TestCase):
         return {
             "invoice_date": "2097-05-01",
             "invoice_no": invoice_no,
-            "fiscal_year": str(self.fy.pk),
+            "fiscal_year": str(self.fy.fy_no),
             "status": "fresh",
             "narration": "Fee for testing.",
             "maps-TOTAL_FORMS": "1",
@@ -338,6 +365,43 @@ class InvoiceFormViewTests(TestCase):
             "maps-0-service_desc": "Certification",
             "maps-0-line_amount": "500.00",
         }
+
+    def test_all_udins_must_be_for_the_same_service(self):
+        def second_udin(number, service):
+            return Udin.objects.create(
+                udin=number, client=self.client_row, service=service, ay_fy="FY98",
+                inv_tv_amount=0, is_invoiced=False, created_by=self.user,
+            )
+
+        def post(second):
+            data = {**self._post_data("FY98-IFC-001"), "maps-TOTAL_FORMS": "2"}
+            data.update({"maps-1-udin": str(second.pk), "maps-1-service_desc": "Second", "maps-1-line_amount": "0"})
+            return self.client.post(reverse("invoice_create"), data)
+
+        other = Service.objects.create(service_desc="Tax Audit", service_code="IFTA", created_by=self.user)
+        self.assertContains(post(second_udin("FORM-UDIN-002", other)), "must be for the same service")
+        self.assertFalse(Invoice.objects.exists())
+        post(second_udin("FORM-UDIN-003", self.svc))
+        inv = Invoice.objects.get()
+        self.assertEqual((inv.inv_taxable_value, inv.inv_udin_maps.count()), (500, 2))
+        Udin.objects.filter(udin="FORM-UDIN-003").update(service=other)
+        response = self.client.post(reverse("invoices"), {"action": "refresh_from_udin", "pk": inv.pk}, follow=True)
+        self.assertContains(response, "must be for the same service")
+
+    def test_list_totals_and_status_follow_the_selection(self):
+        for no, status, tv in (("A", "books", 100000), ("B", "fresh", 200)):
+            Invoice.objects.create(
+                client=self.client_row, service=self.svc, fiscal_year=self.fy, invoice_no=no, status=status,
+                invoice_date=date(2097, 6, 1), inv_taxable_value=Decimal(tv), inv_gross=Decimal(tv),
+            )
+        for status, tv in (("all", "1,00,200.00"), ("not_posted", "1,00,200.00"), ("posted", "0.00")):
+            response = self.client.get(reverse("invoices"), {"status": status, "fy": self.fy.pk})
+            self.assertContains(response, f"TV: {tv}")
+            self.assertEqual(len(response.context["invoices"]), 0 if status == "posted" else 2)
+        response = self.client.get(reverse("invoices"), {"status": "all", "fy": self.fy.pk})
+        self.assertContains(response, '<div class="dg-td-stack">Not posted</div>', count=2)
+        response = self.client.get(reverse("invoices"))  # opened again without a selection
+        self.assertEqual((response.context["status_filter"], response.context["selected_fy"]), ("all", self.fy))
 
     def test_create_page_udin_meta_includes_inv_date(self):
         from sales.invoices.views import _udin_choice_meta
@@ -425,7 +489,7 @@ class SalesLedgerTbTests(TestCase):
             inv_gross=Decimal("1180.00"),
             created_by=self.user,
         )
-        InvoiceLine.objects.create(
+        add_line(
             invoice=inv,
             line_no=1,
             line_type="Service",
@@ -434,7 +498,7 @@ class SalesLedgerTbTests(TestCase):
             item_amount=Decimal("1000.00"),
             line_description="Fee",
         )
-        InvoiceLine.objects.create(
+        add_line(
             invoice=inv,
             line_no=2,
             line_type="CGST",
@@ -443,7 +507,7 @@ class SalesLedgerTbTests(TestCase):
             item_amount=Decimal("90.00"),
             line_description="",
         )
-        InvoiceLine.objects.create(
+        add_line(
             invoice=inv,
             line_no=3,
             line_type="SGST",
@@ -481,7 +545,7 @@ class SalesLedgerTbTests(TestCase):
             inv_gross=Decimal("118.00"),
             created_by=self.user,
         )
-        InvoiceLine.objects.create(
+        add_line(
             invoice=inv,
             line_no=1,
             line_type="Service",
@@ -490,7 +554,7 @@ class SalesLedgerTbTests(TestCase):
             item_amount=Decimal("100.00"),
             line_description="",
         )
-        InvoiceLine.objects.create(
+        add_line(
             invoice=inv,
             line_no=2,
             line_type="CGST",
@@ -499,7 +563,7 @@ class SalesLedgerTbTests(TestCase):
             item_amount=Decimal("9.00"),
             line_description="",
         )
-        InvoiceLine.objects.create(
+        add_line(
             invoice=inv,
             line_no=3,
             line_type="SGST",
@@ -530,7 +594,7 @@ class SalesLedgerTbTests(TestCase):
             (2, "CGST", Decimal("9"), Decimal("18.00")),
             (3, "SGST", Decimal("9"), Decimal("18.00")),
         ]:
-            InvoiceLine.objects.create(
+            add_line(
                 invoice=inv,
                 line_no=line_no,
                 line_type=ltype,
@@ -564,7 +628,7 @@ class SalesLedgerTbTests(TestCase):
             (2, "CGST", Decimal("9"), Decimal("9.00")),
             (3, "SGST", Decimal("9"), Decimal("9.00")),
         ]:
-            InvoiceLine.objects.create(
+            add_line(
                 invoice=inv,
                 line_no=line_no,
                 line_type=ltype,
@@ -653,7 +717,7 @@ class Gstr1InvoiceListTests(TestCase):
             (4, "SGST", Decimal("9"), Decimal("27.00")),
         ]
         for line_no, ltype, pct, item in lines:
-            InvoiceLine.objects.create(
+            add_line(
                 invoice=inv,
                 line_no=line_no,
                 line_type=ltype,
@@ -685,7 +749,7 @@ class Gstr1InvoiceListTests(TestCase):
                 inv_gross=Decimal("118.00"),
                 created_by=self.user,
             )
-            InvoiceLine.objects.create(
+            add_line(
                 invoice=inv,
                 line_no=1,
                 line_type="Service",
@@ -694,7 +758,7 @@ class Gstr1InvoiceListTests(TestCase):
                 item_amount=Decimal("100.00"),
                 line_description="",
             )
-            InvoiceLine.objects.create(
+            add_line(
                 invoice=inv,
                 line_no=2,
                 line_type="CGST",
@@ -703,7 +767,7 @@ class Gstr1InvoiceListTests(TestCase):
                 item_amount=Decimal("9.00"),
                 line_description="",
             )
-            InvoiceLine.objects.create(
+            add_line(
                 invoice=inv,
                 line_no=3,
                 line_type="SGST",
@@ -740,7 +804,7 @@ class Gstr1InvoiceListTests(TestCase):
                 (2, "CGST", Decimal("9"), Decimal("9.00")),
                 (3, "SGST", Decimal("9"), Decimal("9.00")),
             ]:
-                InvoiceLine.objects.create(
+                add_line(
                     invoice=inv,
                     line_no=line_no,
                     line_type=ltype,
@@ -794,7 +858,7 @@ class Gstr1InvoiceListTests(TestCase):
             (2, "CGST", Decimal("9"), Decimal("9.00")),
             (3, "SGST", Decimal("9"), Decimal("9.00")),
         ]:
-            InvoiceLine.objects.create(
+            add_line(
                 invoice=inv,
                 line_no=line_no,
                 line_type=ltype,
@@ -825,8 +889,187 @@ class Gstr1InvoiceListTests(TestCase):
         self.assertAlmostEqual(float(c_taxable.value), 100.0)
 
 
+class GstReconciliationTests(SimpleTestCase):
+    G1, G2 = "33AAAAA0000A1Z1", "33BBBBB0000B1Z2"
+
+    def _inv(self, no, d, value, gstins=(G1,)):
+        return {"pk": no, "no": no, "date": d, "value": Decimal(value), "client": "X", "gstins": set(gstins)}
+
+    def _filed(self, no, d, value, gstin=G1):
+        return {"pk": no, "no": no, "date": d, "value": Decimal(value), "gstin": gstin}
+
+    def test_joined_by_number_only(self):
+        d, last_fy = date(2024, 6, 1), date(2024, 3, 1)
+        books = [
+            self._inv("FY2025-AAAA-001", d, 100),  # the year is typed 2025- in GSTR-1
+            self._inv("FY2025-AAAA-002", d, 300),  # filed at 500 for this and the next two
+            self._inv("FY2025-AAAA-002A", d, 150),
+            self._inv("FY2025-AAAA-003", d, 50),
+            self._inv("FY2025-AAAA-004", d, 30),  # filed in the year before
+            self._inv("FY2025-AAAA-005", d, 70),  # filed under another number
+            self._inv("FY2025-AAAA-006", d, 90, gstins=[self.G2]),  # filed under another GSTIN
+            self._inv("FY2025-BBBB-001", d, 10, gstins=()),
+        ]
+        filed = [
+            self._filed("2025-AAAA-001", d, 100),
+            self._filed("FY2025-AAAA-002", d, 500),
+            self._filed("FY2025-AAAA-004", last_fy, 30),
+            self._filed("FY2025-AAAB-005", d, 70),
+            self._filed("FY2025-AAAA-006", d, 90),
+            self._filed("FY2025-AAAA-006", d, 90),  # filed twice
+        ]
+        totals = [{"no": "Jun 2024 return", "date": d, "value": Decimal(10), "client": "", "note": ""}]
+        reco = reconcile("FY25", books, filed, totals, {})
+        self.assertEqual((reco["books_total"], reco["gst_total"], reco["unexplained"]), (800, 860, 0))
+        lines = {line["label"]: (line["amount"], [r["no"] for r in line["rows"]]) for line in reco["lines"]}
+        self.assertEqual(
+            lines,
+            {
+                "Less: raised but not included in GSTR-1": (
+                    -270, ["FY2025-AAAA-002A", "FY2025-AAAA-003", "FY2025-AAAA-005"]
+                ),
+                "Less: raised in this year, included in GSTR-1 of another year": (-30, ["FY2025-AAAA-004"]),
+                "Add: only in GSTR-1, not in books": (160, ["FY2025-AAAB-005", "FY2025-AAAA-006"]),
+                "Matched invoices, different value in GSTR-1": (200, ["FY2025-AAAA-002"]),
+            },
+        )
+        only_filed = next(line["rows"] for line in reco["lines"] if line["kind"] == "only_filed")
+        self.assertEqual([([i["no"] for i in r["alike"]], r["again"]) for r in only_filed], [(["FY2025-AAAA-005"], False), ([], True)])
+        self.assertEqual([(n["kind"], [r["no"] for r in n["rows"]]) for n in reco["notices"]], [("gstin", ["FY2025-AAAA-006"])])
+        links = {"FY2025-AAAA-002A": "FY2025-AAAA-002", "FY2025-AAAA-003": "FY2025-AAAA-002"}  # recorded by a user
+        linked = reconcile("FY25", books, filed, totals, links)
+        self.assertEqual(linked["unexplained"], 0)
+        self.assertEqual(
+            {line["label"]: line["amount"] for line in linked["lines"] if line["kind"] in ("not_filed", "value_differs")},
+            {"Less: raised but not included in GSTR-1": -70},
+        )
+        self.assertEqual([(r["no"], r["value"], r["books_value"]) for r in linked["linked"]], [("FY2025-AAAA-002", 500, 500)])
+        every = reconcile(ALL_YEARS, books, filed, totals, {})
+        self.assertEqual((every["books_total"], every["gst_total"], every["unexplained"]), (800, 890, 0))
+        self.assertEqual(
+            [(line["amount"], [r["no"] for r in line["rows"]]) for line in every["lines"] if line["kind"] == "other_date"],
+            [(0, ["FY2025-AAAA-004"])],
+        )
+        last = reconcile("FY24", books, filed, totals, {})
+        self.assertEqual([line["label"] for line in last["lines"]], [
+            "Add: raised in another year, included in GSTR-1 of this year"
+        ])
+
+
+class GstReconciliationActionTests(TestCase):
+    GSTIN = "33AAAAA0000A1Z1"
+
+    def setUp(self):
+        with connection.schema_editor() as editor:  # tables this app does not manage
+            for model in (ClientGst, GstPortalInvoice, InvRctMap, GstInvoiceLink):
+                editor.create_model(model)
+        self.user = get_user_model().objects.create_superuser(username="gst_user", password="pass12345")
+        FiscalYear.objects.get_or_create(
+            fy_no="FY25", defaults={"start_date": date(2024, 4, 1), "end_date": date(2025, 3, 31), "created_by": self.user}
+        )
+        group = ClientClassification.objects.create(classification_name="Gst", created_by=self.user)
+        self.client_row = Client.objects.create(
+            client_name="Gst Co", client_short_name="GST", client_code="GST1", classification=group,
+            is_active=True, billing_gstn=self.GSTIN, created_by=self.user,
+        )
+        self.service = Service.objects.create(service_desc="Audit X", service_code="AUDX", created_by=self.user)
+        self.http = HttpClient()
+        self.http.force_login(self.user)
+
+    def _file(self, no, d, value):
+        tax = Decimal(value) * 9 / 100
+        return GstPortalInvoice.objects.create(
+            period="062024", doc_type="B2B", ctin=self.GSTIN, inv_no=no, inv_date=d, orig_inv_no="",
+            rate=18, taxable=value, igst=0, cgst=tax, sgst=tax,
+        )
+
+    def _post(self, **data):
+        return self.http.post(reverse("invoice_gst_reconciliation"), {"fy": "FY25", **data}, follow=True)
+
+    def test_add_filed_invoice_once(self):
+        row = self._file("FY2025-GST1-001", date(2024, 6, 1), 1000)
+        self._post(action="add_filed", filed=row.pk, service="")
+        self.assertFalse(Invoice.objects.exists())
+        for _ in range(2):
+            self._post(action="add_filed", filed=row.pk, service=self.service.pk)
+        inv = Invoice.objects.get()
+        self.assertEqual((inv.client, inv.inv_gross, inv.status, inv.inv_fy), (self.client_row, 1180, "fresh", "FY25"))
+        taxes = InvoiceTaxLine.objects.values_list("tax_component", "rate", "amount").order_by("tax_component")
+        self.assertEqual(list(taxes), [("CGST", 9, 90), ("SGST", 9, 90)])
+
+    def test_use_filed_date(self):
+        filed, booked = date(2024, 6, 1), date(2025, 6, 1)
+        self._file("FY2025-GST1-001", filed, 1000)
+        self._file("FY2025-GST1-002", filed, 1000)
+        invs = [
+            Invoice.objects.create(
+                client=self.client_row, invoice_no=f"FY2025-GST1-00{n}", invoice_date=booked, service=self.service,
+                fiscal_year=FiscalYear.objects.get(fy_no="FY25"),
+                inv_taxable_value=1000, taxes=180, inv_gross=1180,
+            )
+            for n in (1, 2)
+        ]
+        InvRctMap.objects.create(invoice=invs[0], inv_date=booked)
+        self._post(action="use_filed_dates", invoice=[invs[0].pk])
+        for inv in invs:
+            inv.refresh_from_db()
+        self.assertEqual((invs[0].invoice_date, invs[0].release_date, invs[0].inv_fy), (filed, booked, "FY25"))
+        self.assertEqual(InvRctMap.objects.get().inv_date, filed)
+        self.assertEqual((invs[1].invoice_date, invs[1].release_date), (booked, None))  # not selected
+
+    def test_one_click_link(self):
+        d = date(2024, 6, 1)
+        row = self._file("FY2025-GST1-009", d, 500)
+        invs = [
+            Invoice.objects.create(
+                client=self.client_row, invoice_no=f"FY2025-GST1-00{n}", invoice_date=d, service=self.service,
+                fiscal_year=FiscalYear.objects.get(fy_no="FY25"), inv_taxable_value=v, taxes=0, inv_gross=v,
+            )
+            for n, v in ((1, 500), (2, 200), (3, 500))
+        ]
+        self._post(action="link_alike", filed=row.pk, invoice=invs[1].pk)  # another value
+        self.assertFalse(GstInvoiceLink.objects.exists())
+        for inv in (invs[0], invs[0], invs[2]):  # clicked twice, then the other one of the same value
+            self._post(action="link_alike", filed=row.pk, invoice=inv.pk)
+        link = GstInvoiceLink.objects.get()
+        self.assertEqual((link.invoice, link.linked_by), (invs[0], self.user))
+        self.assertIn("in books FY2025-GST1-001", link.reason)
+
+    def test_link_needs_a_reason_and_stays_on_record(self):
+        d = date(2024, 6, 1)
+        row = self._file("FY2025-GST1-001", d, 500)
+        invs = [
+            Invoice.objects.create(
+                client=self.client_row, invoice_no=f"FY2025-GST1-00{n}", invoice_date=d, service=self.service,
+                fiscal_year=FiscalYear.objects.get(fy_no="FY25"), inv_taxable_value=v, taxes=0, inv_gross=v,
+            )
+            for n, v in ((1, 300), (2, 200))
+        ]
+        url = reverse("invoice_gst_link", args=[row.pk])
+        self.http.post(url, {"invoice": [invs[1].pk], "reason": " "})
+        self.http.post(url, {"invoice": [invs[0].pk], "reason": "x"})  # already matched by its number
+        self.assertFalse(GstInvoiceLink.objects.exists())
+        self.http.post(url, {"invoice": [invs[1].pk], "reason": "One bill, raised as two"})
+        link = GstInvoiceLink.objects.get()
+        self.assertEqual((link.invoice, link.linked_by, link.reason), (invs[1], self.user, "One bill, raised as two"))
+        self.assertEqual(filed_invoice_orchestrator(row.pk)["difference"], 0)
+        for fy in ("FY25", ALL_YEARS):
+            page = self.http.get(reverse("invoice_gst_reconciliation"), {"fy": fy})
+            self.assertEqual(page.context["selected_fy"].fy_no, fy)
+            self.assertContains(page, "One bill, raised as two")
+        self.http.post(url, {"action": "remove", "link": link.pk})
+        link.refresh_from_db()
+        self.assertEqual(link.removed_by, self.user)
+        self.assertEqual(filed_invoice_orchestrator(row.pk)["difference"], 200)
+
+
 class SalesGlPostingTests(TestCase):
     """Bulk authorise + GL journal from Sales ledger COA settings."""
+
+    @classmethod
+    def setUpTestData(cls):
+        with connection.schema_editor() as editor:  # a table this app does not manage
+            editor.create_model(CreditNote)
 
     def setUp(self):
         User = get_user_model()
@@ -926,7 +1169,7 @@ class SalesGlPostingTests(TestCase):
             (2, "CGST", Decimal("9"), Decimal("90.00")),
             (3, "SGST", Decimal("9"), Decimal("90.00")),
         ]:
-            InvoiceLine.objects.create(
+            add_line(
                 invoice=inv,
                 line_no=line_no,
                 line_type=ltype,
@@ -946,6 +1189,7 @@ class SalesGlPostingTests(TestCase):
         self.assertEqual(inv.status, InvoiceStatus.AUTHORISED)
         self.assertIsNotNone(inv.posted_gl_header_id)
         hdr = inv.posted_gl_header
+        self.assertIn(inv, Invoice.objects.posted_to_gl(True))
         self.assertEqual(hdr.status, GlHeader.Status.AUTHORISED)
         self.assertEqual(hdr.source, GlHeader.Source.SALES)
         self.assertEqual(hdr.tran_date, inv.invoice_date)
@@ -983,7 +1227,7 @@ class SalesGlPostingTests(TestCase):
             status=InvoiceStatus.FRESH,
             created_by=self.user,
         )
-        InvoiceLine.objects.create(
+        add_line(
             invoice=inv,
             line_no=1,
             line_type="Service",
@@ -992,7 +1236,7 @@ class SalesGlPostingTests(TestCase):
             item_amount=Decimal("1000.00"),
             line_description="",
         )
-        InvoiceLine.objects.create(
+        add_line(
             invoice=inv,
             line_no=2,
             line_type="IGST",
@@ -1020,6 +1264,80 @@ class SalesGlPostingTests(TestCase):
         b.refresh_from_db()
         self.assertEqual(a.posted_gl_header.tran_id, "Sales-1")
         self.assertEqual(b.posted_gl_header.tran_id, "Sales-2")
+
+    def test_earlier_books_invoice_posts_only_after_receipt_based_fees_are_reversed(self):
+        FiscalYear.objects.filter(pk=self.fy.pk).update(fy_no="FY00")  # the label of 1-Apr-2099 to 31-Mar-2100
+        self.fy.refresh_from_db()
+        inv = self._gst_invoice(client=self.client_row, invoice_no="FYGL-BOOKS")
+        Invoice.objects.filter(pk=inv.pk).update(status=InvoiceStatus.BOOKS)
+        fees = GlHeader.objects.create(
+            tran_date=date(2099, 6, 1), tran_id="Inv 1", source="Receipt Voucher", created_by=self.user
+        )
+        for no, account, amount in ((1, self.coa_recv, 500), (2, self.coa_fee, -500)):
+            GlLine.objects.create(header=fees, line_no=no, account=account, amount=Decimal(amount))
+        http = HttpClient()
+        http.force_login(self.user)
+        post = {"action": "bulk_authorize", "invoice_id": [inv.pk]}
+        page = http.post(reverse("invoices"), post, follow=True)
+        self.assertContains(page, "Cr Professional Fees 500.00")
+        inv.refresh_from_db()
+        self.assertIsNone(inv.posted_gl_header_id)
+        fees.delete()
+        self.assertContains(http.post(reverse("invoices"), post, follow=True), "Posted 1 invoice(s)")
+        inv.refresh_from_db()
+        self.assertEqual(inv.posted_gl_header.source, GlHeader.Source.SALES)
+
+    def test_credit_note_of_a_posted_invoice_is_posted_from_its_list(self):
+        inv = self._gst_invoice(client=self.client_row, invoice_no="FYGL-LATE")
+        note = CreditNote.objects.create(
+            cn_no="FYGL-LATE-CN", cn_date=date(2099, 7, 1), cn_fy="FYGL", inv_no=inv.invoice_no,
+            cn_tv=1000, tax=180, cn_gross=1180, client=self.client_row,
+        )
+        http = HttpClient()
+        http.force_login(self.user)
+        url = reverse("credit_notes") + f"?fy={self.fy.pk}"
+        box = f'aria-label="Select credit note {note.cn_no}"'
+
+        def post():
+            page = http.post(url, {"credit_note_id": [note.pk]}, follow=True)
+            self.assertEqual(page.context["selected_fy"], self.fy)
+            return page
+
+        def shown():
+            return [len(http.get(url, {"fy": self.fy.pk, "show": s}).context["credit_notes"]) for s in ("posted", "to_post", "all")]
+
+        self.assertNotContains(http.get(url), box)
+        self.assertEqual(shown(), [0, 1, 1])
+        self.assertContains(post(), "post invoice FYGL-LATE first")
+        self.assertEqual(bulk_post_fresh_invoices_to_gl(invoice_pks=[inv.pk], user=self.user), (1, []))
+        self.assertFalse(GlHeader.objects.filter(tran_id__startswith="CN ").exists())  # only the invoice was posted
+        CreditNote.objects.filter(pk=note.pk).update(cn_gross=1000)
+        self.assertContains(post(), "part of invoice FYGL-LATE")
+        CreditNote.objects.filter(pk=note.pk).update(cn_gross=1180)
+        self.assertContains(http.get(url), box)
+        self.assertEqual(GlHeader.objects.count(), 1)
+        self.assertContains(post(), "Posted 1 credit note(s)")
+        self.assertContains(post(), "already posted to GL")
+        self.assertEqual(GlHeader.objects.count(), 2)
+        self.assertEqual([n.gl_status for n in http.get(url).context["credit_notes"]], ["Posted"])
+        self.assertContains(http.get(url), "TV: 1,000.00")
+        self.assertContains(http.get(reverse("invoices"), {"status": "all", "fy": "all"}), f"credit-notes/#{note.cn_no}")
+        self.assertEqual(shown(), [1, 0, 1])
+        entry = GlHeader.objects.get(tran_id="CN FYGL-LATE-CN")
+        self.assertEqual((entry.tran_date, entry.status), (note.cn_date, GlHeader.Status.AUTHORISED))
+        self.assertEqual(
+            list(entry.lines.order_by("line_no").values_list("account", "amount", "client_id")),
+            [("GL1200", -1180, self.client_row.pk), ("GL5000", 1000, None), ("GL2210", 90, None), ("GL2211", 90, None)],
+        )
+        self.assertEqual({r.amount for r in TbTable.objects.all()} - {0}, set())
+
+    def test_why_not_postable(self):
+        inv = self._gst_invoice(client=self.client_row, invoice_no="FYGL-WHY")
+        self.assertEqual(inv.why_not_postable, "")
+        inv.inv_gross = 0
+        self.assertEqual(inv.why_not_postable, "zero value")
+        inv.inv_gross, inv.status, inv.invoice_date = 1180, InvoiceStatus.BOOKS, date(2025, 3, 31)
+        self.assertEqual(inv.why_not_postable, "from a year before FY26")
 
     def test_delete_posted_invoice_blocked(self):
         inv = self._gst_invoice(client=self.client_row, invoice_no="FYGL-DEL")

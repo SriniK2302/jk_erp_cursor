@@ -11,3 +11,6 @@ class GlTbDeltaPosting:
 
     def execute(self, *, header: GlHeader) -> None:
         apply_tb_delta_for_gl_header(header)
+
+    def reverse(self, *, header: GlHeader) -> None:
+        apply_tb_delta_for_gl_header(header, sign=-1)

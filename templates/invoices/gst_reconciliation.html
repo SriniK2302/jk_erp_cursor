@@ -1,0 +1,124 @@
+{% extends "base.html" %}
+
+{% block title %}Reconcile invoices with GST · JK ERP{% endblock %}
+
+{% block content %}
+<div class="page">
+  <section class="home-frame gstr1-report-page">
+    <header class="page-header">
+      <h1>Reconcile invoices with GST</h1>
+      <p class="muted gstr1-report-page__lede">Taxable value, without GST, from 1-Jul-2017. Books by invoice date, GSTR-1 by the invoice date filed. Credit notes filed are not deducted. Invoices are matched by invoice number, and by the links you record; FY2022-, 2022- and FY22- at the start are read as the same year.</p>
+    </header>
+
+    {% if selected_fy %}
+      <form method="get" class="sap-form gstr1-report-filters" action="{% url 'invoice_gst_reconciliation' %}">
+        <div class="gstr1-report-filters__grid">
+          <div class="gstr1-report-filters__field gstr1-report-filters__field--fy">
+            <label for="id_fy">Financial year</label>
+            <select name="fy" id="id_fy" class="input-medium" onchange="this.form.submit()">
+              {% for fy in fiscal_years %}
+                <option value="{{ fy.fy_no }}"{% if fy.fy_no == selected_fy.fy_no %} selected{% endif %}>{{ fy.fy_no }} — {{ fy.start_date|date:"d-m-Y" }} to {{ fy.end_date|date:"d-m-Y" }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <noscript><button type="submit" class="button">Show</button></noscript>
+        </div>
+      </form>
+
+      {% if reco %}
+      <div class="table-wrap">
+        <table class="data-grid" aria-label="Books to GSTR-1, {{ selected_fy.fy_no }}">
+          <thead>
+            <tr><th>{{ selected_fy.fy_no }}</th><th class="num">Number</th><th class="num">Taxable value</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><strong>Invoices as per books</strong></td><td class="num">{{ reco.books_count }}</td><td class="num"><strong>{{ reco.books_total|floatformat:"2g" }}</strong></td></tr>
+            {% for line in reco.lines %}
+              <tr><td><a href="#line-{{ forloop.counter }}">{{ line.label }}</a></td><td class="num">{{ line.count }}</td><td class="num">{{ line.amount|floatformat:"2g" }}</td></tr>
+            {% endfor %}
+            {% if reco.unexplained %}
+              <tr><td>Unexplained</td><td></td><td class="num">{{ reco.unexplained|floatformat:"2g" }}</td></tr>
+            {% endif %}
+            <tr><td><strong>Invoices as per GSTR-1</strong></td><td class="num">{{ reco.gst_count }}</td><td class="num"><strong>{{ reco.gst_total|floatformat:"2g" }}</strong></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="muted">Returns loaded: {{ reco.periods|join:", "|default:"none" }}.</p>
+
+      {% for line in reco.lines %}
+        <h2 id="line-{{ forloop.counter }}">{{ line.label }}</h2>
+        {% include "invoices/_gst_reconciliation_rows.html" %}
+      {% empty %}
+        <p>Nothing is left to reconcile for {{ selected_fy.fy_no }}.</p>
+      {% endfor %}
+      {% if reco.linked or reco.notices %}
+      <details id="already-matched">
+      <summary>Already matched: links recorded, and date or GSTIN differences</summary>
+      {% if reco.linked %}
+        <h2>GSTR-1 invoices linked to books invoices</h2>
+        <div class="table-wrap">
+          <table class="data-grid data-grid-wrap" aria-label="GSTR-1 invoices linked to books invoices">
+            <thead>
+              <tr><th>GSTR-1 invoice</th><th class="num">GSTR-1 value</th><th>Books invoices</th><th class="num">Books value</th><th>Reason</th></tr>
+            </thead>
+            <tbody>
+              {% for row in reco.linked %}
+                <tr>
+                  <td><a href="{% url 'invoice_gst_link' row.pk %}?fy={{ selected_fy.fy_no|urlencode }}">{{ row.no }}</a><br>{{ row.date|date:"d-m-Y" }}</td>
+                  <td class="num">{{ row.value|floatformat:"2g" }}</td>
+                  <td>{% for inv in row.invs %}{{ inv.no }}: {{ inv.value|floatformat:"2g" }}<br>{% endfor %}</td>
+                  <td class="num">{{ row.books_value|floatformat:"2g" }}</td>
+                  <td>{% for link in row.links %}{% ifchanged link.reason link.linked_by_id %}{{ link.reason }} ({{ link.linked_by }}, {{ link.linked_on|date:"d-m-Y" }})<br>{% endifchanged %}{% endfor %}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% endif %}
+      {% for line in reco.notices %}
+        <h2>{{ line.label }}</h2>
+        {% include "invoices/_gst_reconciliation_rows.html" %}
+      {% endfor %}
+      </details>
+      {% endif %}
+      {% endif %}
+    {% else %}
+      <p class="muted">Add financial years in Setup first.</p>
+    {% endif %}
+
+    <p class="muted"><a href="{% url 'sales_hub' %}">← Manage Invoices</a></p>
+  </section>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+  // After a link or a save, come back to the same section at the same height. The heading is used, since rows above it go away.
+  (() => {
+    const KEY = "gst-reco-place";
+    const page = document.querySelector(".gstr1-report-page");
+    const headings = [...page.querySelectorAll("h2")];
+    const fy = document.getElementById("id_fy")?.value;
+    const save = el => {
+      const heading = headings.filter(h => h.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).pop();
+      const details = page.querySelector("#already-matched");
+      sessionStorage.setItem(KEY, JSON.stringify({
+        fy, y: scrollY, text: heading?.textContent, top: heading?.getBoundingClientRect().top, open: details?.open,
+      }));
+    };
+    page.addEventListener("submit", e => { if (!e.defaultPrevented) save(e.submitter || e.target); });
+    page.addEventListener("click", e => { const a = e.target.closest('a[href*="/link/"]'); if (a) save(a); });
+
+    const place = JSON.parse(sessionStorage.getItem(KEY) || "null");
+    sessionStorage.removeItem(KEY);
+    if (!place || place.fy !== fy) return;
+    const details = page.querySelector("#already-matched");
+    if (details && place.open) details.open = true;
+    // the result message is at the top of the page: keep it in view
+    const messages = document.querySelector(".messages");
+    if (messages) messages.style.cssText = "position: fixed; bottom: 0; left: 0; right: 0; z-index: 50; border-top: 1px solid var(--border)";
+    const heading = headings.find(h => h.textContent === place.text);
+    scrollTo(0, heading ? scrollY + heading.getBoundingClientRect().top - place.top : place.y);
+  })();
+</script>
+{% endblock %}

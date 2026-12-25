@@ -17,6 +17,10 @@ def _calendar_months_in_fiscal_year(fy):
     import calendar
     from datetime import date
 
+    from gl.journal.tb_sync import MONTHLY_TB_FROM
+
+    if fy.start_date < MONTHLY_TB_FROM:
+        return []
     months = []
     cur = date(fy.start_date.year, fy.start_date.month, 1)
     while cur <= fy.end_date:

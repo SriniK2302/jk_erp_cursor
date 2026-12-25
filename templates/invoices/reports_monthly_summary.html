@@ -8,7 +8,7 @@
     <header class="page-header">
       <h1>Monthly summary</h1>
       <p class="muted gstr1-report-page__lede">
-        One row per calendar month in the selected fiscal year. Totals from <strong>invoice date</strong>
+        One row per calendar month in the selected financial year. Totals from <strong>invoice date</strong>
         and invoice lines (same basis as GSTR1 list).
       </p>
     </header>
@@ -17,7 +17,7 @@
       <form method="get" class="sap-form gstr1-report-filters" action="{% url 'invoice_reports_monthly_summary' %}">
         <div class="gstr1-report-filters__grid">
           <div class="gstr1-report-filters__field gstr1-report-filters__field--fy">
-            <label for="id_fy">Fiscal year</label>
+            <label for="id_fy">Financial year</label>
             <select name="fy" id="id_fy" class="input-medium" required>
               {% for fy in fiscal_years %}
                 <option value="{{ fy.pk }}"{% if selected_fy and fy.pk == selected_fy.pk %} selected{% endif %}>
@@ -95,10 +95,10 @@
           </div>
         </div>
       {% elif report_submitted %}
-        <p class="muted">No data for the selected fiscal year.</p>
+        <p class="muted">No data for the selected financial year.</p>
       {% endif %}
     {% else %}
-      <p class="muted">Add fiscal years in Setup before running this report.</p>
+      <p class="muted">Add financial years in Setup before running this report.</p>
     {% endif %}
 
     <p class="muted" style="margin-top:1rem;">

@@ -1,9 +1,10 @@
 {% extends "base.html" %}
+{% load indian_numbers %}
 
 {% block title %}Invoices · JK ERP{% endblock %}
 
 {% block content %}
-<div class="page">
+<div class="page invoices-page">
   <section class="home-frame">
     <header class="page-header">
       <h1>Invoices</h1>
@@ -21,24 +22,21 @@
       <div class="sap-row">
         <label for="id_inv_list_status">Show status</label>
         <div style="display: flex; align-items: center; gap: 0.5rem;">
-          <select name="status" id="id_inv_list_status" class="input-medium" style="width: auto; max-width: 10rem;">
-            <option value="all"{% if status_filter == "all" %} selected{% endif %}>All</option>
-            <option value="fresh"{% if status_filter == "fresh" %} selected{% endif %}>Fresh</option>
-            <option value="authorised"{% if status_filter == "authorised" %} selected{% endif %}>Authorised</option>
+          <select name="status" id="id_inv_list_status" class="input-medium" style="width: auto; max-width: 12rem;" onchange="this.form.submit()">
+            {% for value, label in statuses %}
+              <option value="{{ value }}"{% if status_filter == value %} selected{% endif %}>{{ label }}</option>
+            {% endfor %}
           </select>
-          <select name="fy" id="id_inv_list_fy" class="input-medium" style="width: auto; max-width: 10rem;">
+          <select name="fy" id="id_inv_list_fy" class="input-medium" style="width: auto; max-width: 10rem;" aria-label="Financial year" onchange="this.form.submit()">
             <option value="all"{% if not selected_fy %} selected{% endif %}>All years</option>
             {% for fy in fiscal_years %}
               <option value="{{ fy.pk }}"{% if selected_fy and selected_fy.pk == fy.pk %} selected{% endif %}>{{ fy.fy_no }}</option>
             {% endfor %}
           </select>
-          <button type="submit" class="icon-btn" title="Apply filter" aria-label="Apply filter">
-            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
-          </button>
           <span class="muted" style="margin-left: 1rem;">
-            TV: {{ totals.total_tv|default:0|floatformat:"0g" }}
-            &nbsp;|&nbsp; Taxes: {{ totals.total_taxes|default:0|floatformat:"0g" }}
-            &nbsp;|&nbsp; Gross: {{ totals.total_gross|default:0|floatformat:"0g" }}
+            TV: {{ totals.total_tv|default:0|indian_amount }}
+            &nbsp;|&nbsp; Taxes: {{ totals.total_taxes|default:0|indian_amount }}
+            &nbsp;|&nbsp; Gross: {{ totals.total_gross|default:0|indian_amount }}
           </span>
         </div>
       </div>
@@ -46,11 +44,10 @@
 
     <form id="bulkAuthorizeForm" method="post" action="{% url 'invoices' %}" class="inline-form">
       {% csrf_token %}
-      <input type="hidden" name="next_status" value="{{ status_filter }}">
       <button type="submit" name="action" value="bulk_authorize" class="button button-secondary" id="bulkAuthorizeBtn" disabled>Authorise selected &amp; post to GL</button>
       <button type="submit" name="action" value="bulk_print_pdfs" class="button button-secondary" id="bulkPrintBtn" disabled>Print invoices (PDF)</button>
     </form>
-    <p class="muted invoice-udin-hint" style="margin-top: 0.35rem;">Select Fresh invoices, then post. Each invoice becomes an <strong>Authorised</strong> GL entry (Dr receivables · Cr fees · Cr GST per Sales ledger settings).</p>
+    <p class="muted invoice-udin-hint" style="margin-top: 0.35rem;">Select invoices that have a check box, then post. Each invoice becomes an <strong>Authorised</strong> GL entry (Dr receivables · Cr fees · Cr GST per Sales ledger settings). Credit notes are not posted here; post them in <a href="{% url 'credit_notes' %}">Credit Notes</a>.</p>
 
     <div class="grid-panel" data-grid-root data-grid-id="invoices" data-grid-no-resize="1" data-default-sort-col="3" data-default-sort-dir="asc" data-grid-search-mode="all-words">
       <div class="grid-toolbar">
@@ -69,7 +66,7 @@
           <thead>
             <tr>
               <th class="col-check num" scope="col">
-                <input type="checkbox" id="selectAllInvoices" title="Select all visible Fresh rows" aria-label="Select all eligible invoices">
+                <input type="checkbox" id="selectAllInvoices" title="Select all visible rows that can be posted" aria-label="Select all eligible invoices">
               </th>
               <th class="col-udin">UDIN</th>
               <th>Client</th>
@@ -80,7 +77,7 @@
               <th class="num">Inv Tv</th>
               <th class="num">Taxes</th>
               <th class="num">Inv Gross</th>
-              <th>Status</th>
+              <th>GL status</th>
               <th class="col-actions">Actions</th>
             </tr>
           </thead>
@@ -88,10 +85,10 @@
             {% for row in invoices %}
               <tr data-grid-row data-search-extra="{{ row.narration }} {% for m in row.inv_udin_maps.all %}{{ m.udin.remarks }} {% endfor %}">
                 <td class="col-check num">
-                  {% if row.status == "fresh" and not row.posted_gl_header_id %}
+                  {% if not row.why_not_postable %}
                     <input type="checkbox" name="invoice_id" value="{{ row.pk }}" form="bulkAuthorizeForm" class="invoice-bulk-check" aria-label="Select invoice {{ row.invoice_no }}">
                   {% else %}
-                    <span class="muted">—</span>
+                    <span class="muted" title="Cannot be posted: {{ row.why_not_postable }}">—</span>
                   {% endif %}
                 </td>
                 <td class="col-udin">
@@ -105,13 +102,13 @@
                 </td>
                 <td><div class="dg-td-stack">{{ row.client.client_short_name }}</div></td>
                 <td><div class="dg-td-stack">{{ row.invoice_date|date:"Y-m-d" }}</div></td>
-                <td><div class="dg-td-stack">{{ row.invoice_no }}</div></td>
+                <td><div class="dg-td-stack">{{ row.invoice_no }}{% for cn_no in row.cn_nos %} <a href="{% url 'credit_notes' %}#{{ cn_no|urlencode }}" title="Credit note">{{ cn_no }}</a>{% endfor %}</div></td>
                 <td><div class="dg-td-stack">{{ row.service.service_desc }}</div></td>
-                <td><div class="dg-td-stack">{{ row.fiscal_year.fy_no }}</div></td>
+                <td><div class="dg-td-stack">{{ row.fiscal_year_id }}</div></td>
                 <td class="num"><div class="dg-td-stack">{{ row.inv_taxable_value|floatformat:"0g" }}</div></td>
                 <td class="num"><div class="dg-td-stack">{{ row.taxes|floatformat:"0g" }}</div></td>
                 <td class="num"><div class="dg-td-stack">{{ row.inv_gross|floatformat:"0g" }}</div></td>
-                <td><div class="dg-td-stack">{{ row.get_status_display }}</div></td>
+                <td><div class="dg-td-stack">{% if row.posted_gl_header_id %}Posted{% else %}Not posted{% endif %}</div></td>
                 <td class="col-actions">
                   <div class="dg-td-stack">
                   <div class="row-actions">
@@ -188,7 +185,7 @@
         if (printBtn) { printBtn.disabled = !any; }
       }
       master.addEventListener("change", function () {
-        eligibleBoxes().forEach(function (b) { b.checked = master.checked; });
+        eligibleBoxes().forEach(function (b) { b.checked = master.checked && !b.closest("tr").hidden; });
         master.indeterminate = false;
         syncButton();
       });
@@ -197,6 +194,20 @@
           syncMaster();
           syncButton();
         }
+      });
+      // keep the search text and ticked rows on reload; common-grid.js, loaded later, applies the search and keeps the sort
+      var KEY = "invoices-selection";
+      var search = document.querySelector("[data-grid-search]");
+      try {
+        var kept = JSON.parse(sessionStorage.getItem(KEY)) || { q: "", ids: [] };
+        search.value = kept.q;
+        eligibleBoxes().forEach(function (b) { b.checked = kept.ids.indexOf(b.value) !== -1; });
+      } catch (_err) { /* nothing usable was kept */ }
+      window.addEventListener("pagehide", function () {
+        sessionStorage.setItem(KEY, JSON.stringify({
+          q: search.value,
+          ids: eligibleBoxes().filter(function (b) { return b.checked; }).map(function (b) { return b.value; }),
+        }));
       });
       syncMaster();
       syncButton();

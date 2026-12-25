@@ -1,0 +1,155 @@
+{% extends "base.html" %}
+{% load indian_numbers %}
+
+{% block title %}Bank Transactions – Post Journal Entries · JK ERP{% endblock %}
+
+{% block content %}
+<div class="page post-page">
+  <section class="home-frame">
+    <header class="page-header post-page__head">
+      <h1>Post Journal Entries</h1>
+      <a href="{% url 'bank_transactions_hub' %}">← Bank Transactions</a>
+    </header>
+
+    <form method="get" class="sap-form filter-line">
+      <input type="hidden" name="show" value="{{ show }}">
+      <input type="hidden" name="step" value="{{ step }}">
+      <div class="sap-inline-field">
+        <label for="id_fy">Financial year</label>
+        <select name="fy" id="id_fy" onchange="this.form.submit()">
+          {% for fy in fiscal_years %}<option value="{{ fy.pk }}"{% if fy == selected_fy %} selected{% endif %}>{{ fy.fy_no }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="sap-inline-field">
+        <label for="id_source_ac">Source account</label>
+        <select name="source_ac" id="id_source_ac" onchange="this.form.submit()">
+          {% for a in accounts %}<option value="{{ a.source_ac }}"{% if a == selected_account %} selected{% endif %}>{{ a.source_ac }}</option>{% endfor %}
+        </select>
+      </div>
+      <nav class="filter-line__tiles" aria-label="Posting steps, with the number of transactions still to post">
+        {% for value, label, count in step_tiles %}<a class="tile-link" href="?fy={{ selected_fy.pk }}&amp;source_ac={{ selected_account.source_ac|urlencode }}&amp;step={{ value }}&amp;show={{ show }}"{% if step == value %} aria-current="page"{% endif %}>{{ label }}{% if count is not None %} {{ count }}{% endif %}</a>{% endfor %}
+      </nav>
+      <nav class="filter-line__tiles" aria-label="Show">
+        {% for value, label in show_tiles %}<a class="tile-link" href="?fy={{ selected_fy.pk }}&amp;source_ac={{ selected_account.source_ac|urlencode }}&amp;step={{ step }}&amp;show={{ value }}"{% if show == value %} aria-current="page"{% endif %} title="{{ label }}" aria-label="{{ label }}"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{% if value == "posted" %}<circle cx="12" cy="12" r="9"/><polyline points="8 12.5 11 15.5 16 9.5"/>{% elif value == "to_post" %}<circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/>{% else %}<path d="M4 7h16"/><path d="M4 12h16"/><path d="M4 17h16"/>{% endif %}</svg></a>{% endfor %}
+      </nav>
+      <div class="filter-line__actions">
+        {% if not only_line %}
+        <button type="submit" name="action" value="post" class="button button-compact" form="post-entries">Post</button>
+        <button type="submit" name="action" value="remove" class="button button-compact button-secondary" form="post-entries" formnovalidate onclick="return confirm('Remove the journal entries of the ticked transactions?')">Remove entry</button>
+        <button type="submit" name="action" value="fill" class="button button-compact button-secondary" form="post-entries" title="All transactions: blank accounts are filled from the Posting Rules; the accounts you chose are kept">Fill GL accounts</button>
+        {% endif %}
+        {% if step == "contra" %}<button type="submit" name="action" value="match" class="button button-compact" form="post-entries" formnovalidate>Match</button>{% endif %}
+        {% if only_line %}<a class="button button-compact button-secondary" href="?fy={{ selected_fy.pk }}&amp;source_ac={{ selected_account.source_ac|urlencode }}&amp;step={{ from_step|urlencode }}&amp;show={{ show }}">← Back to list</a>{% else %}<span class="muted">{{ page.paginator.count }} transactions</span>{% endif %}
+      </div>
+    </form>
+
+    <form method="post" id="post-entries">
+      {% csrf_token %}
+      <input type="hidden" name="fy" value="{{ selected_fy.pk }}">
+      <input type="hidden" name="source_ac" value="{{ selected_account.source_ac }}">
+      <div class="table-wrap post-table-wrap">
+        <table class="post-table">
+          <thead>
+            <tr>
+              <th><input type="checkbox" id="tick-all" aria-label="Tick all" title="Ticks all but the lines with a possible contra"></th>
+              <th>Date</th>
+              <th>Narration</th>
+              <th class="num">Debit</th>
+              <th class="num">Credit</th>
+              <th>Client</th>
+              <th>GL account</th>
+              <th title="Cross posting">Cross</th>
+              <th>Entry</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in page %}
+              <tr{% if row.is_posted %} class="posted-row"{% endif %}>
+                <td>{% if not row.receipt or row.client_receipt %}<input type="checkbox" name="line" value="{{ row.line.pk }}" aria-label="Tick"{% if row.contras and step != "contra" %} data-contra{% endif %}{% if row.ticked %} checked{% endif %}>{% endif %}</td>
+                <td>{{ row.line.tran_date|date:"d-m-Y" }}</td>
+                <td class="post-table__text" title="{{ row.line.narration }}">{{ row.line.narration }}</td>
+                <td class="num">{% if row.line.debit %}{{ row.line.debit|indian_amount }}{% endif %}</td>
+                <td class="num">{% if row.line.credit %}{{ row.line.credit|indian_amount }}{% endif %}</td>
+                {% if row.receipt %}
+                  <td class="post-table__text">{{ row.client }}</td>
+                  <td class="post-table__text">{{ row.account }}</td>
+                  <td></td>
+                {% elif row.client_receipt %}
+                  <td class="post-table__text">{{ row.client_receipt.client.client_short_name }}<input type="hidden" name="client_{{ row.line.pk }}" value="{{ row.client_receipt.client.client_short_name }}"></td>
+                  <td class="post-table__text">{{ control_account.account_name|default:"" }}</td>
+                  <td></td>
+                {% elif row.transfer_accounts %}
+                  <td></td>
+                  <td class="post-table__text">{{ row.transfer_accounts|join:" or " }}{% if row.transfer_accounts|length == 1 %}<input type="hidden" name="account_{{ row.line.pk }}" value="{{ row.transfer_accounts.0 }}">{% endif %}</td>
+                  <td></td>
+                {% else %}
+                  <td>{% if row.takes_client %}<input type="text" name="client_{{ row.line.pk }}" value="{{ row.client }}" list="clients" aria-label="Client" placeholder="Client">{% endif %}</td>
+                  <td><input type="text" name="account_{{ row.line.pk }}" value="{{ row.account }}" list="chart" aria-label="GL account" placeholder="Choose account"{% if row.rule %} title="Filled by rule: {{ row.rule.narration_text }}"{% endif %}></td>
+                  <td><input type="checkbox" name="cross_{{ row.line.pk }}" value="1" aria-label="Cross posting"{% if row.cross %} checked{% endif %}></td>
+                {% endif %}
+                <td>{% if row.posted %}<details><summary>{% if row.is_posted %}<span class="posted-mark">✓ Posted</span> {% endif %}{{ row.line.journal_tran_id }}</summary>{% for book, sides in row.posted %}<strong>{{ book }}</strong>{% for side, name in sides %}<br>{{ side }} {{ name }}{% endfor %}<br>{% endfor %}{% if row.client_receipt %}Receipt {{ row.client_receipt.rct_ref }}{% endif %}{% if row.line.contra %}Contra {{ row.line.contra.journal_tran_id }}, {{ row.line.contra.source_ac_id }}{% endif %}</details>{% elif row.client_receipt %}Receipt {{ row.client_receipt.rct_ref }}{% elif row.contras and step != "contra" %}<a href="?fy={{ selected_fy.pk }}&amp;source_ac={{ selected_account.source_ac|urlencode }}&amp;step=contra&amp;show={{ show }}&amp;line={{ row.line.pk }}&amp;from={{ step }}">Possible contra</a>{% endif %}{% if row.old_entry %}Old entry: remove it, then post{% endif %}</td>
+              </tr>
+              {% if step == "contra" %}{% for contra in row.contras %}
+                <tr class="contra-row">
+                  <td><input type="checkbox" name="contra" value="{{ contra.pk }}" aria-label="Tick contra"></td>
+                  <td>{{ contra.tran_date|date:"d-m-Y" }}</td>
+                  <td class="post-table__text" title="{{ contra.narration }}"><strong>{{ contra.source_ac_id }}</strong> {{ contra.narration }}</td>
+                  <td class="num">{% if contra.debit %}{{ contra.debit|indian_amount }}{% endif %}</td>
+                  <td class="num">{% if contra.credit %}{{ contra.credit|indian_amount }}{% endif %}</td>
+                  <td></td>
+                  <td class="post-table__text">{{ contra.posts_to }}</td>
+                  <td colspan="2">{% if contra.same_reference %}Same ref. no.{% endif %}</td>
+                </tr>
+              {% endfor %}{% endif %}
+            {% empty %}
+              <tr><td colspan="9" class="muted">{% if step == "contra" %}No contra found in the other bank accounts.{% else %}No transactions to show.{% endif %}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <datalist id="clients">{% for name in clients %}<option value="{{ name }}"></option>{% endfor %}</datalist>
+      <datalist id="chart">{% for name in chart %}<option value="{{ name }}"></option>{% endfor %}</datalist>
+    </form>
+
+    {% if page.has_other_pages %}
+      <p>
+        {% if page.has_previous %}<a href="?{{ keep }}&amp;page={{ page.previous_page_number }}">← Previous</a>{% endif %}
+        Page {{ page.number }} of {{ page.paginator.num_pages }}
+        {% if page.has_next %}<a href="?{{ keep }}&amp;page={{ page.next_page_number }}">Next →</a>{% endif %}
+      </p>
+    {% endif %}
+  </section>
+</div>
+<script>
+  const form = document.getElementById("post-entries");
+  const list = form.querySelector(".post-table-wrap");
+  const namesOf = (id) => new Set([...document.querySelectorAll(`#${id} option`)].map((option) => option.value));
+  const lists = {chart: namesOf("chart"), clients: namesOf("clients")};
+  const problems = {chart: "This account is not in the Chart of Accounts.", clients: "This client is not in Clients."};
+  const control = "{{ control_account.account_name|escapejs }}";
+  // stay at the same place after Match, Post and the other buttons
+  form.addEventListener("submit", () => sessionStorage.setItem("post-entries-y", list.scrollTop));
+  list.scrollTop = Number(sessionStorage.getItem("post-entries-y")) || 0;
+  sessionStorage.removeItem("post-entries-y");
+  form.addEventListener("input", (e) => {
+    const list = e.target.getAttribute("list");
+    if (list) {
+      const ok = !e.target.value.trim() || lists[list].has(e.target.value.trim());
+      e.target.setCustomValidity(ok ? "" : problems[list]);
+    }
+  });
+  form.addEventListener("change", (e) => {
+    if (e.target.id === "tick-all") {
+      form.querySelectorAll('input[name="line"]').forEach((box) => { box.checked = e.target.checked && !("contra" in box.dataset); });
+    } else if (/^(account|cross|client)_/.test(e.target.name)) {
+      if (e.target.name.startsWith("client_")) {  // a client receipt always goes to the control account
+        const account = e.target.closest("tr").querySelector('input[name^="account_"]');
+        if (e.target.value.trim()) account.value = control;
+        else if (account.value === control) account.value = "";
+        account.setCustomValidity("");
+      }
+      e.target.closest("tr").querySelector('input[name="line"]').checked = true;
+    }
+  });
+</script>
+{% endblock %}

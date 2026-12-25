@@ -1,12 +1,12 @@
 {% extends "base.html" %}
 
-{% block title %}{% if fiscal_year %}Edit Fiscal Year{% else %}Add Fiscal Year{% endif %} · JK ERP{% endblock %}
+{% block title %}{% if fiscal_year %}Edit Financial Year{% else %}Add Financial Year{% endif %} · JK ERP{% endblock %}
 
 {% block content %}
 <div class="page">
   <section class="home-frame">
     <header class="page-header">
-      <h1>{% if fiscal_year %}Edit Fiscal Year{% else %}Add Fiscal Year{% endif %}</h1>
+      <h1>{% if fiscal_year %}Edit Financial Year{% else %}Add Financial Year{% endif %}</h1>
       <p class="muted">Enter FY No in format FY25, FY26 etc. Start and end dates are auto-populated.</p>
     </header>
 
@@ -45,11 +45,11 @@
 
       <div class="sap-actions">
         <a href="{% url 'fiscal_years' %}" class="button button-secondary">Cancel</a>
-        <button type="submit" class="button">{% if fiscal_year %}Update Fiscal Year{% else %}Save Fiscal Year{% endif %}</button>
+        <button type="submit" class="button">{% if fiscal_year %}Update Financial Year{% else %}Save Financial Year{% endif %}</button>
       </div>
     </form>
 
-    <p class="muted"><a href="{% url 'fiscal_years' %}">← Back to Fiscal Years</a></p>
+    <p class="muted"><a href="{% url 'fiscal_years' %}">← Back to Financial Years</a></p>
   </section>
 </div>
 {% endblock %}

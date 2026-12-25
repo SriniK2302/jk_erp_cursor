@@ -14,13 +14,12 @@
   <section class="home-frame">
     <header class="page-header">
       <h1>Bank Transactions – Summary Report</h1>
-      <p class="muted">Choose a <strong>fiscal year</strong>. All accounts are shown, with one row per calendar month in that year. Run <strong>Build Month Summary</strong> first for the numbers to appear.</p>
     </header>
 
     {% if fiscal_years %}
       <form method="get" class="sap-form" action="{% url 'bank_transactions_summary_report' %}" style="display: flex; align-items: flex-end; gap: 0.75rem; margin: 0;">
         <div class="sap-row" style="margin: 0;">
-          <label for="id_bt_summary_fy">Fiscal year</label>
+          <label for="id_bt_summary_fy">Financial year</label>
           <div class="sap-control">
             <select name="fy" id="id_bt_summary_fy" class="input-medium" required>
               {% for fy in fiscal_years %}
@@ -224,11 +223,11 @@
         {% endif %}
       {% endif %}
     {% else %}
-      <p class="muted">No fiscal years are defined. Add them under <a href="{% url 'fiscal_years' %}">Setup → GL → Fiscal years</a>.</p>
+      <p class="muted">No financial years are defined. Add them under <a href="{% url 'fiscal_years' %}">Setup → GL → Financial years</a>.</p>
     {% endif %}
 
     <p class="muted" style="margin-top: 1.25rem;">
-      <a href="{% url 'bank_transactions_hub' %}">← Back to Bank Transactions Source</a>
+      <a href="{% url 'bank_transactions_hub' %}">← Back to Bank Transactions</a>
       ·
       <a href="{% url 'gl_hub' %}">← Back to GL</a>
     </p>

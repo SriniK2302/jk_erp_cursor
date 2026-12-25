@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+
+{% block title %}Link {{ row.no }} · JK ERP{% endblock %}
+
+{% block content %}
+<div class="page">
+  <section class="home-frame gstr1-report-page">
+    <header class="page-header">
+      <h1>GSTR-1 invoice {{ row.no }}</h1>
+      <p class="muted gstr1-report-page__lede">Filed with date {{ row.date|date:"d-m-Y" }}, GSTIN {{ row.gstin }}. Taxable value, without GST.</p>
+    </header>
+
+    <div class="table-wrap">
+      <table class="data-grid" aria-label="GSTR-1 against books">
+        <thead><tr><th>GSTR-1 against books</th><th>Date</th><th>Matched by</th><th class="num">Taxable value</th></tr></thead>
+        <tbody>
+          <tr><td><strong>GSTR-1: {{ row.no }}</strong></td><td>{{ row.date|date:"d-m-Y" }}</td><td></td><td class="num"><strong>{{ row.value|floatformat:"2g" }}</strong></td></tr>
+          {% for inv in invs %}
+            <tr><td>Books: {{ inv.no }}</td><td>{{ inv.date|date:"d-m-Y" }}</td><td>{{ inv.how }}</td><td class="num">{{ inv.value|floatformat:"2g" }}</td></tr>
+          {% endfor %}
+          <tr><td>Total in books</td><td></td><td></td><td class="num">{{ in_books|floatformat:"2g" }}</td></tr>
+          <tr><td><strong>Difference</strong></td><td></td><td></td><td class="num"><strong>{{ difference|floatformat:"2g" }}</strong></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h2>Which other invoices are part of this GSTR-1 invoice?</h2>
+    {% if open_books %}
+      <p class="muted">Tick them, write the reason and save. These invoices of the same GSTIN are not in any GSTR-1.</p>
+      <form method="post">
+        {% csrf_token %}
+        {% for group, invoices in open_groups %}
+          {% if invoices %}
+            {% if group == "other" %}<details><summary>Invoices of other years ({{ invoices|length }})</summary>{% endif %}
+            <div class="table-wrap">
+              <table class="data-grid data-grid-wrap" aria-label="Invoices of {% if group == "same" %}{{ fy_no }}{% else %}other years{% endif %}">
+                <thead><tr><th>Select</th><th>Invoice no</th><th>Date</th><th>Client</th><th class="num">Taxable value</th></tr></thead>
+                <tbody>
+                  {% for inv in invoices %}
+                    <tr>
+                      <td><input type="checkbox" name="invoice" value="{{ inv.pk|stringformat:"d" }}" data-value="{{ inv.value|stringformat:"s" }}" aria-label="Select {{ inv.no }}"></td>
+                      <td>{{ inv.no }}</td><td>{{ inv.date|date:"d-m-Y" }}</td><td>{{ inv.client }}</td><td class="num">{{ inv.value|floatformat:"2g" }}</td>
+                    </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+            {% if group == "other" %}</details>{% endif %}
+          {% elif group == "same" %}<p class="muted">None in {{ fy_no }}.</p>{% endif %}
+        {% endfor %}
+        <p>Selected: <strong id="selected-total">0.00</strong></p>
+        <p>
+          <label for="id_reason">Reason</label><br>
+          <textarea name="reason" id="id_reason" rows="3" style="width: 100%" required></textarea>
+        </p>
+        <p><button type="submit" class="button">Save</button></p>
+      </form>
+      <script>
+        document.querySelectorAll("[name=invoice]").forEach(box => box.addEventListener("change", () => {
+          const paise = [...document.querySelectorAll("[name=invoice]:checked")].reduce((t, b) => t + Math.round(b.dataset.value * 100), 0);
+          document.getElementById("selected-total").textContent = (paise / 100).toLocaleString("en-US", {minimumFractionDigits: 2});
+        }));
+      </script>
+    {% else %}
+      <p class="muted">None.</p>
+    {% endif %}
+
+    {% if history %}
+      <h2>Links recorded</h2>
+      <div class="table-wrap">
+        <table class="data-grid data-grid-wrap" aria-label="Links recorded">
+          <thead><tr><th>Invoice no</th><th>Reason</th><th>Linked by</th><th>Removed by</th></tr></thead>
+          <tbody>
+            {% for link in history %}
+              <tr>
+                <td>{{ link.invoice.invoice_no }}</td><td>{{ link.reason }}</td><td>{{ link.linked_by }}, {{ link.linked_on|date:"d-m-Y H:i" }}</td>
+                <td>
+                  {% if link.removed_on %}{{ link.removed_by }}, {{ link.removed_on|date:"d-m-Y H:i" }}{% else %}
+                    <form method="post">
+                      {% csrf_token %}
+                      <input type="hidden" name="action" value="remove">
+                      <input type="hidden" name="link" value="{{ link.pk|stringformat:"d" }}">
+                      <button type="submit" class="button">Remove link</button>
+                    </form>
+                  {% endif %}
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% endif %}
+
+    <p class="muted"><a href="{% url 'invoice_gst_reconciliation' %}?fy={{ back_fy|urlencode }}">← Reconcile invoices with GST</a></p>
+  </section>
+</div>
+{% endblock %}

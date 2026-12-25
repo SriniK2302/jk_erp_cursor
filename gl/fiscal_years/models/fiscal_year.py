@@ -15,7 +15,7 @@ class FiscalYear(models.Model):
     updated_on = models.DateTimeField(auto_now=True)
 
     class Meta:
-        db_table = "fiscal_years"
+        db_table = "financial_years"
         ordering = ["-fy_no"]
 
     def __str__(self):

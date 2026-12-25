@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% load indian_numbers %}
+
+{% block title %}Match with Receipts · JK ERP{% endblock %}
+
+{% block content %}
+<div class="page post-page">
+  <section class="home-frame">
+    <header class="page-header post-page__head">
+      <h1>Match with Receipts</h1>
+      <a href="{% url 'bank_transactions_hub' %}">← Bank Transactions</a>
+    </header>
+
+    <form method="get" class="sap-form filter-line">
+      <input type="hidden" name="show" value="{{ show }}">
+      <div class="sap-inline-field">
+        <label for="id_fy">Financial year</label>
+        <select name="fy" id="id_fy" onchange="this.form.submit()">
+          {% for fy in fiscal_years %}<option value="{{ fy.pk }}"{% if fy == selected_fy %} selected{% endif %}>{{ fy.fy_no }}</option>{% endfor %}
+        </select>
+      </div>
+      <nav class="filter-line__tiles" aria-label="Show">
+        {% for value, label, count in tiles %}
+          <a class="tile-link" href="?fy={{ selected_fy.pk }}&amp;show={{ value }}"{% if show == value %} aria-current="page"{% endif %}>{{ label }} {{ count }}</a>
+        {% endfor %}
+      </nav>
+      <span class="muted">
+        Fee receipts: {{ receipts_total|indian_amount }}
+        &nbsp;|&nbsp; Matched: {{ matched_total|indian_amount }}
+      </span>
+      <div class="filter-line__actions">
+        <button type="submit" name="action" value="match" class="button button-compact" form="match-receipts">Match</button>
+        <button type="submit" name="action" value="unmatch" class="button button-compact button-secondary" form="match-receipts">Unmatch</button>
+      </div>
+    </form>
+
+    <form method="post" id="match-receipts">
+      {% csrf_token %}
+      <div class="table-wrap post-table-wrap">
+        <table class="post-table">
+          <thead>
+            <tr>
+              <th><input type="checkbox" id="tick-all" aria-label="Tick all"></th>
+              <th>Bank account</th>
+              <th>Date</th>
+              <th>Narration</th>
+              <th class="num">Amount</th>
+              <th>Fee receipt</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in rows %}
+              <tr>
+                <td>{% if row.state != "no_receipt" %}<input type="checkbox" name="line" value="{{ row.line.pk }}" aria-label="Tick">{% endif %}</td>
+                <td>{{ row.line.source_ac_id }}</td>
+                <td>{{ row.line.tran_date|date:"d-m-Y" }}</td>
+                <td class="post-table__text" title="{{ row.line.narration }}">{{ row.line.narration }}</td>
+                <td class="num">{{ row.line.net_debit|indian_amount }}</td>
+                <td>
+                  {% if row.receipt %}
+                    {{ row.receipt.rct_ref }}, {{ row.receipt.client.client_short_name }}
+                  {% elif row.candidates %}
+                    <select name="receipt_{{ row.line.pk }}" aria-label="Fee receipt">
+                      <option value="">Choose receipt</option>
+                      {% for receipt in row.candidates %}<option value="{{ receipt.pk }}"{% if receipt.pk == row.chosen %} selected{% endif %}>{{ receipt.rct_ref }}, {{ receipt.client.client_short_name }}, {{ receipt.rct_date|date:"d-m-Y" }}</option>{% endfor %}
+                    </select>
+                  {% endif %}
+                </td>
+              </tr>
+            {% empty %}
+              <tr><td colspan="6" class="muted">No transactions to show.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </form>
+
+    {% if without_bank %}
+      <h2>Fee receipts without a bank transaction</h2>
+      <table class="post-table">
+        <thead><tr><th>Receipt</th><th>Date</th><th>Client</th><th class="num">Amount</th></tr></thead>
+        <tbody>
+          {% for receipt in without_bank %}
+            <tr><td>{{ receipt.rct_ref }}</td><td>{{ receipt.rct_date|date:"d-m-Y" }}</td><td>{{ receipt.client.client_short_name }}</td><td class="num">{{ receipt.rct_amt|indian_amount }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% endif %}
+  </section>
+</div>
+<script>
+  const form = document.getElementById("match-receipts");
+  // "Tick all" leaves out the rows where a receipt still has to be chosen
+  document.getElementById("tick-all").addEventListener("change", (e) => {
+    form.querySelectorAll('input[name="line"]').forEach((box) => {
+      const choice = box.closest("tr").querySelector("select");
+      box.checked = e.target.checked && (!choice || choice.value !== "");
+    });
+  });
+</script>
+{% endblock %}

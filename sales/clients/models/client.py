@@ -85,6 +85,11 @@ class Client(models.Model):
         ordering = ["client_name"]
         app_label = "config"
 
+    def is_named_in(self, text):
+        """The short name is in ``text``, whatever the spaces, signs and capitals: banks run words together."""
+        name, text = (re.sub(r"[^A-Z0-9]", "", (t or "").upper()) for t in (self.client_short_name, text))
+        return len(name) >= 5 and name in text
+
     @property
     def display_name(self) -> str:
         """UI label: Client Short Name, never the 4-char client code."""

@@ -61,7 +61,7 @@ def invoice_readiness_issues(
     if not code:
         issues.append("Service FY must be FY26, FY27, etc.")
     elif not FiscalYear.objects.filter(fy_no__iexact=code).exists():
-        issues.append(f"No Fiscal Year master row matches {code}.")
+        issues.append(f"No Financial Year master row matches {code}.")
     return issues
 
 

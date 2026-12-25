@@ -2,13 +2,16 @@ from pathlib import Path
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.core.exceptions import ValidationError
+from django.db import InternalError
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_POST
 
-from .forms import BankTransactionSourceObForm, FbForm, SourceBankCashAcForm
+from .forms import BankPostingRuleForm, BankTransactionSourceObForm, FbForm, SourceBankCashAcForm
 from .models import (
+    BankPostingRule,
     BankStatementUpload,
     BankTransactionSource,
     BankTransactionSourceOb,
@@ -25,7 +28,18 @@ from .services.extract_closing_balance import (
 )
 from .services.summary_report import build_summary_report, calendar_months_in_fiscal_year
 from .services.import_into_bank_transactions_source import orchestrate_import_preview, commit_dataset_to_postgres
+from .services.journal_posting import (
+    FIRST_DATE,
+    STEPS,
+    BankJournalPostingOrchestrator,
+    entries_for,
+    is_receipt,
+    receipts_for,
+    steps_of,
+    takes_client,
+)
 from .services.import_statement_file import orchestrate_statement_preview
+from .services.receipt_matching import ReceiptMatchOrchestrator
 
 
 @login_required
@@ -122,7 +136,6 @@ def bank_transactions_ledger_report(request):
     from gl.fiscal_years.models import FiscalYear
 
     fiscal_years = list(FiscalYear.objects.all().order_by("fy_no"))
-    all_accounts = list(SourceBankCashAc.objects.all())
 
     fy_param = request.GET.get("fy")
     selected_fy = None
@@ -130,6 +143,7 @@ def bank_transactions_ledger_report(request):
         selected_fy = FiscalYear.objects.filter(pk=int(fy_param)).first()
     if selected_fy is None and fiscal_years:
         selected_fy = fiscal_years[0]
+    all_accounts = list(SourceBankCashAc.for_fy(selected_fy)) if selected_fy else []
 
     source_ac_param = (request.GET.get("source_ac") or "").strip()
     selected_account = None
@@ -253,7 +267,7 @@ def bank_transactions_summary_upload_annual_statement(request):
 
     fiscal_year = get_object_or_404_fiscal_year(fy_pk)
     if fiscal_year is None:
-        messages.error(request, "Choose a fiscal year first.")
+        messages.error(request, "Choose a financial year first.")
         return redirect(back_url)
 
     account = SourceBankCashAc.objects.filter(source_ac=request.POST.get("source_ac")).first()
@@ -331,7 +345,7 @@ def bank_transactions_summary_upload_annual_statement(request):
             + ", ".join(missing_row),
         )
     if not filled and not not_found and not missing_row:
-        messages.warning(request, f"Nothing to update for {account.source_ac} in this fiscal year.")
+        messages.warning(request, f"Nothing to update for {account.source_ac} in this financial year.")
 
     return redirect(back_url)
 
@@ -378,7 +392,7 @@ def bank_transactions_summary_update_cb_annual(request):
 
     fiscal_year = get_object_or_404_fiscal_year(fy_pk)
     if fiscal_year is None:
-        messages.error(request, "Choose a fiscal year first.")
+        messages.error(request, "Choose a financial year first.")
         return redirect(back_url)
 
     account = SourceBankCashAc.objects.filter(source_ac=request.POST.get("source_ac")).first()
@@ -722,3 +736,229 @@ def bank_transactions_import_commit_json(request):
     if not result.get("ok"):
         return JsonResponse({"ok": False, "stage": "commit", "message": result["message"]}, status=400)
     return JsonResponse({"ok": True, "stage": "commit", "message": result["message"], "inserted": result["inserted"]})
+
+
+@login_required
+def bank_transactions_post_journal_entries(request):
+    """Choose the account of each bank line, post it to journal entries, and edit the posted ones."""
+    from django.core.paginator import Paginator
+
+    from config.models import ChartOfAccount, SalesLedgerSettings
+    from gl.fiscal_years.models import FiscalYear
+    from sales.clients.models import Client
+
+    typed = {}
+    typed_clients = {}
+    if request.method == "POST":
+        pks = [int(pk) for pk in request.POST.getlist("line") if pk.isdigit()]
+        orchestrator = BankJournalPostingOrchestrator()
+        action = request.POST.get("action")
+        try:
+            if action == "match":
+                contra_pks = [int(pk) for pk in request.POST.getlist("contra") if pk.isdigit()]
+                if len(pks) != 1 or len(contra_pks) != 1:
+                    raise ValidationError("Tick one transaction and one contra below it, then press Match.")
+                messages.success(
+                    request, str(orchestrator.match(pk=pks[0], contra_pk=contra_pks[0], user=request.user))
+                )
+            elif action == "fill":
+                changed, open_lines = orchestrator.fill_accounts(
+                    fy=get_object_or_404(FiscalYear, pk=request.POST.get("fy")),
+                    source_ac=get_object_or_404(SourceBankCashAc, source_ac=request.POST.get("source_ac")),
+                    typed={
+                        int(pk): (name, f"cross_{pk}" in request.POST)
+                        for key, name in request.POST.items()
+                        if key.startswith("account_") and (pk := key.removeprefix("account_")).isdigit()
+                    },
+                )
+                messages.success(
+                    request, f"GL accounts filled in {changed} transactions; {open_lines} have no account yet."
+                )
+            elif action == "remove":
+                messages.success(request, f"{orchestrator.remove(pks=pks)} journal entries removed.")
+            else:
+                result = orchestrator.post(
+                    choices={
+                        pk: (request.POST.get(f"account_{pk}", ""), f"cross_{pk}" in request.POST) for pk in pks
+                    },
+                    user=request.user,
+                    clients={pk: request.POST.get(f"client_{pk}", "") for pk in pks},
+                )
+                messages.success(request, str(result))
+            if action != "fill":
+                query = request.GET.copy()
+                if query.pop("line", None):  # one item was opened from a list: go back to that list
+                    query["step"] = query.pop("from", [""])[0]
+                return redirect(f"{request.path}?{query.urlencode()}" if query else request.path)
+            typed_clients = request.POST  # Fill saves the accounts; clients are saved by Post, so keep them on the screen
+        except ValidationError as e:
+            typed = typed_clients = request.POST
+            messages.error(request, "Nothing was saved. " + " ".join(e.messages))
+
+    fiscal_years = list(FiscalYear.objects.filter(start_date__gte=FIRST_DATE).order_by("fy_no"))
+    selected_fy = next((fy for fy in fiscal_years if str(fy.pk) == request.GET.get("fy")), None) or next(
+        iter(fiscal_years), None
+    )
+    accounts = list(SourceBankCashAc.for_fy(selected_fy)) if selected_fy else []
+    selected_account = next((a for a in accounts if a.source_ac == request.GET.get("source_ac")), None) or next(
+        iter(accounts), None
+    )
+    show = request.GET.get("show", "to_post")
+    step = request.GET.get("step") if request.GET.get("step") in STEPS else ""
+    control = SalesLedgerSettings.get_solo().sales_ledger_control_account
+
+    only_line = request.GET.get("line") if step == "contra" else None  # opened from "Possible contra" of one line
+
+    rows = []
+    to_do = dict.fromkeys(STEPS, 0)
+    if selected_account:
+        lines = BankTransactionSource.objects.filter(
+            source_ac=selected_account, tran_date__range=(selected_fy.start_date, selected_fy.end_date)
+        ).select_related("source_ac", "contra__source_ac")
+        lines = list(lines.order_by("tran_date", "pk"))
+        entries = entries_for(lines)
+        receipts = receipts_for(lines)
+        contras = BankJournalPostingOrchestrator().search_contra(lines, entries)
+        for line in lines:
+            row = {
+                "line": line,
+                "entries": entries.get(line.pk, {}),
+                "client_receipt": receipts.get(line.pk),
+                "contras": contras.get(line.pk, []),
+            }
+            steps = steps_of(
+                line, entries=row["entries"], receipt=row["client_receipt"], contras=row["contras"], control=control
+            )
+            for name, done in steps.items():
+                to_do[name] += not done
+            row["old_entry"] = bool(row["entries"]) and steps.get("receipts") is False
+            row["is_posted"] = line.pk in entries and not row["old_entry"]
+            done = steps.get(step) if step else row["is_posted"]
+            if only_line:
+                if str(line.pk) == only_line and row["contras"]:
+                    rows.append(row)
+            elif done is not None and (show == "all" or done == (show == "posted")):
+                rows.append(row)
+    page = Paginator(rows, 100).get_page(request.GET.get("page"))
+    book = BankPostingRule.book()
+    ticked = set(request.POST.getlist("line"))
+    old_clients = Client.objects.in_bulk(
+        {i.client_id for row in page for e in row["entries"].values() for i in e.lines.all() if i.client_id}
+    )
+    for row in page:
+        line = row["line"]
+        row["receipt"] = is_receipt(row["entries"])
+        row["ticked"] = str(line.pk) in ticked or str(line.pk) == only_line
+        rule = BankPostingRule.find(book, line)
+        account, cross = line.gl_account or "", line.is_cross_posted
+        if rule and not (account or cross or row["entries"]):
+            account, cross = rule.outcome  # shown at once; Fill or Post saves it
+        row["rule"] = rule if rule and rule.outcome == (account, cross) else None
+        row["account"] = typed.get(f"account_{line.pk}", account)
+        if step == "contra" and row["contras"]:  # the reserved account Match posts both sides to
+            row["transfer_accounts"] = sorted({contra.posts_to for contra in row["contras"]})
+        row["cross"] = f"cross_{line.pk}" in typed if typed else cross
+        row["posted"] = [
+            (
+                book,
+                [
+                    ("Dr" if i.amount > 0 else "Cr", i.account.account_name)
+                    for i in sorted(entry.lines.all(), key=lambda item: -item.amount)
+                ],
+            )
+            for book, entry in row["entries"].items()
+        ]
+        row["takes_client"] = takes_client(line)
+        matched_client = row["client_receipt"].client.client_short_name if row["client_receipt"] else ""
+        row["client"] = typed_clients.get(f"client_{line.pk}", matched_client)
+        if row["receipt"]:
+            other_side = [
+                item for item in row["entries"]["JK"].lines.all() if (item.amount > 0) != (line.net_debit > 0)
+            ]
+            row["account"] = ", ".join(item.account.account_name for item in other_side)
+            row["client"] = ", ".join(
+                old_clients[item.client_id].client_short_name for item in other_side if item.client_id in old_clients
+            )
+    keep = request.GET.copy()
+    keep.pop("page", None)
+    return render(
+        request,
+        "bank_transactions/bank_transactions_post_journal_entries.html",
+        {
+            "fiscal_years": fiscal_years,
+            "selected_fy": selected_fy,
+            "accounts": accounts,
+            "selected_account": selected_account,
+            "show": show,
+            "step": step,
+            "only_line": only_line,
+            "from_step": request.GET.get("from", ""),
+            "step_tiles": [("", "All lines", None), *((name, label, to_do[name]) for name, label in STEPS.items())],
+            "show_tiles": [("posted", "Posted"), ("to_post", "To post"), ("all", "All")],
+            "page": page,
+            "keep": keep.urlencode(),
+            "chart": ChartOfAccount.objects.order_by("account_name").values_list("account_name", flat=True),
+            "clients": Client.objects.filter(is_active=True)
+            .order_by("client_short_name")
+            .values_list("client_short_name", flat=True),
+            "control_account": control,
+        },
+    )
+
+
+@login_required
+def bank_transactions_match_receipts(request):
+    orchestrator = ReceiptMatchOrchestrator()
+    if request.method == "POST":
+        pks = [int(pk) for pk in request.POST.getlist("line") if pk.isdigit()]
+        try:
+            if request.POST.get("action") == "unmatch":
+                messages.success(request, f"{orchestrator.unmatch(pks=pks)} matches taken off.")
+            else:
+                n = orchestrator.match(choices={pk: request.POST.get(f"receipt_{pk}", "") for pk in pks})
+                messages.success(request, f"{n} bank transactions matched with receipts.")
+        except ValidationError as e:
+            messages.error(request, "Nothing was saved. " + " ".join(e.messages))
+        except InternalError as e:  # the database refuses changes in a closed year
+            messages.error(request, f"Nothing was saved. {e}")
+        return redirect(request.get_full_path())
+    return render(
+        request,
+        "bank_transactions/bank_transactions_match_receipts.html",
+        orchestrator.screen(fy_param=request.GET.get("fy"), show=request.GET.get("show")),
+    )
+
+
+@login_required
+def bank_transactions_posting_rules(request):
+    if request.method == "POST":
+        if request.POST.get("action") == "delete":
+            get_object_or_404(BankPostingRule, pk=request.POST.get("pk")).delete()
+        return redirect("bank_transactions_posting_rules")
+    return render(
+        request,
+        "bank_transactions/bank_transactions_posting_rules.html",
+        {"rules": BankPostingRule.objects.select_related("account")},
+    )
+
+
+def _bank_transactions_posting_rule_form_view(request, instance=None):
+    form = BankPostingRuleForm(request.POST or None, instance=instance)
+    if request.method == "POST" and form.is_valid():
+        form.save()
+        return redirect("bank_transactions_posting_rules")
+    return render(
+        request,
+        "bank_transactions/bank_transactions_posting_rule_form.html",
+        {"form": form, "rule": instance},
+    )
+
+
+@login_required
+def bank_transactions_posting_rule_create(request):
+    return _bank_transactions_posting_rule_form_view(request)
+
+
+@login_required
+def bank_transactions_posting_rule_edit(request, pk):
+    return _bank_transactions_posting_rule_form_view(request, instance=get_object_or_404(BankPostingRule, pk=pk))

@@ -435,6 +435,15 @@ class HomeScheduledWorkListTests(TestCase):
 
 
 class InvoiceViewsTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        from django.db import connection
+
+        from sales.invoices.models import CreditNote
+
+        with connection.schema_editor() as editor:  # a table this app does not manage
+            editor.create_model(CreditNote)
+
     def setUp(self):
         User = get_user_model()
         self.super = User.objects.create_user(
@@ -628,13 +637,13 @@ class InvoiceViewsTests(TestCase):
         self.assertEqual(response.status_code, 403)
 
 
-def _invoice_create_post_body(udin_pk, *, fy_pk, invoice_no, invoice_date, amount, narration="", desc="Fee for line"):
+def _invoice_create_post_body(udin_pk, *, fy_no, invoice_no, invoice_date, amount, narration="", desc="Fee for line"):
     """POST body for invoice create with maps formset (prefix ``maps``)."""
     return {
         "narration": narration,
         "invoice_date": invoice_date,
         "invoice_no": invoice_no,
-        "fiscal_year": fy_pk,
+        "fiscal_year": fy_no,
         "status": "fresh",
         "maps-TOTAL_FORMS": "1",
         "maps-INITIAL_FORMS": "0",
@@ -702,7 +711,7 @@ class InvoiceUdinInvoicedFlowTests(TestCase):
             reverse("invoice_create"),
             _invoice_create_post_body(
                 self.udin_pending.pk,
-                fy_pk=self.fy.pk,
+                fy_no=self.fy.fy_no,
                 invoice_no="INV-FLOW-01",
                 invoice_date="2098-06-01",
                 amount="250.00",
@@ -734,7 +743,7 @@ class InvoiceUdinInvoicedFlowTests(TestCase):
             reverse("invoice_create"),
             _invoice_create_post_body(
                 ud_igst.pk,
-                fy_pk=self.fy.pk,
+                fy_no=self.fy.fy_no,
                 invoice_no="INV-FLOW-IGST",
                 invoice_date="2098-06-02",
                 amount="100.00",
@@ -753,7 +762,7 @@ class InvoiceUdinInvoicedFlowTests(TestCase):
             reverse("invoice_create"),
             _invoice_create_post_body(
                 self.udin_pending.pk,
-                fy_pk=self.fy.pk,
+                fy_no=self.fy.fy_no,
                 invoice_no="INV-FLOW-DEL",
                 invoice_date="2098-06-01",
                 amount="250.00",
@@ -907,7 +916,7 @@ class InvoicePreviewTests(TestCase):
             reverse("invoice_create"),
             _invoice_create_post_body(
                 self.udin.pk,
-                fy_pk=self.fy.pk,
+                fy_no=self.fy.fy_no,
                 invoice_no="PREVIEW-INV-001",
                 invoice_date="2090-06-01",
                 amount="3300.00",
@@ -948,7 +957,7 @@ class InvoicePreviewTests(TestCase):
             reverse("invoice_create"),
             _invoice_create_post_body(
                 ud.pk,
-                fy_pk=self.fy.pk,
+                fy_no=self.fy.fy_no,
                 invoice_no="PREVIEW-INV-FALLBACK",
                 invoice_date="2090-06-20",
                 amount="500.00",
@@ -976,7 +985,7 @@ class InvoicePreviewTests(TestCase):
             reverse("invoice_create"),
             _invoice_create_post_body(
                 ud2.pk,
-                fy_pk=self.fy.pk,
+                fy_no=self.fy.fy_no,
                 invoice_no="PREVIEW-INV-002",
                 invoice_date="2090-06-02",
                 amount="100.00",

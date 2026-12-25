@@ -1,6 +1,8 @@
 from django import forms
 
-from .models import BankTransactionSourceOb, Fb, SourceBankCashAc
+from config.models import ChartOfAccount
+
+from .models import BankPostingRule, BankTransactionSourceOb, Fb, SourceBankCashAc
 
 
 class BankTransactionSourceObForm(forms.ModelForm):
@@ -52,4 +54,36 @@ class FbForm(forms.ModelForm):
             "fb_desc": forms.TextInput(attrs={"class": "input-compact", "maxlength": 255}),
             "entity": forms.TextInput(attrs={"class": "input-compact", "maxlength": 100}),
         }
-        
+
+
+class BankPostingRuleForm(forms.ModelForm):
+    account = forms.ModelChoiceField(
+        ChartOfAccount.objects.order_by("account_name"),
+        to_field_name="account_code",
+        required=False,
+        empty_label="— none —",
+    )
+
+    class Meta:
+        model = BankPostingRule
+        fields = ["applies_to", "narration_text", "account", "debit_only", "cross_posting", "remark"]
+        labels = {"narration_text": "Narration has", "cross_posting": "Cross posting", "debit_only": "Debit only"}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["account"].label_from_instance = lambda account: account.account_name
+        if self.instance.account_id:
+            self.initial["account"] = self.instance.account_id
+
+    def clean_narration_text(self):
+        text = self.cleaned_data["narration_text"].strip()
+        rule = BankPostingRule(narration_text=text)
+        if len(rule.key) < (3 if rule.is_abbreviation else 4):
+            raise forms.ValidationError("Give at least 4 letters or digits.")
+        return text
+
+    def clean(self):
+        data = super().clean()
+        if data.get("applies_to") == BankPostingRule.AppliesTo.OWN and data.get("cross_posting") and not data.get("account"):
+            self.add_error("account", "Choose the MSJNK account for this cross posting.")
+        return data

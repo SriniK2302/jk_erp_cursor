@@ -4,10 +4,10 @@ from datetime import date, datetime
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.db import transaction
+from django.db import IntegrityError, InternalError, transaction
 from django.db.models import Prefetch, Q
 from django.db.models import Sum
-from django.http import JsonResponse
+from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from urllib.parse import urlencode
@@ -17,6 +17,7 @@ from django.views.decorators.http import require_GET
 from gl.fiscal_years.fy_calendar import fy_no_from_calendar_date
 from gl.fiscal_years.models import FiscalYear
 from sales.clients.models import Client
+from sales.services.models import Service
 from sales.udins.models import Udin
 
 from .forms import (
@@ -33,8 +34,19 @@ from .invoice_lines import (
 )
 from .invoice_numbers import next_invoice_no
 from .models import InvUdinMap, Invoice, InvoiceStatus
-from .sales_gl_posting import bulk_post_fresh_invoices_to_gl
+from .sales_gl_posting import bulk_post_fresh_invoices_to_gl, post_credit_notes_to_gl
 from .gstr1_export import EXPORT_FORMATS, gstr1_export_http_response
+from .gst_reconciliation import (
+    ALL_YEARS,
+    GST_START,
+    add_filed_invoice_orchestrator,
+    filed_invoice_orchestrator,
+    gst_reconciliation_orchestrator,
+    link_alike_orchestrator,
+    link_invoices_orchestrator,
+    remove_link_orchestrator,
+    use_filed_dates_orchestrator,
+)
 from .gstr1_invoice_list import (
     compute_gstr1_invoice_list,
     default_month_first_for_fy,
@@ -50,6 +62,7 @@ from .sales_ledger_tb import (
 from .narration_build import narration_suggestion_for_udin
 from .permissions import require_setup_module as _require_setup_module
 from .preview_context import build_invoice_preview_context
+from .credit_note_list import credit_note_list_orchestrator, show_credit_notes_on
 from .bulk_pdf_zip import save_bulk_invoice_zip
 from .pdf_export import PdfExportError, invoice_html_list_to_pdf_bytes
 from django.template.loader import render_to_string
@@ -309,6 +322,90 @@ def reports_gstr1_invoice_list(request):
     )
 
 
+def _gst_reconciliation_action(request):
+    try:
+        if request.POST.get("action") == "use_filed_dates":
+            count = use_filed_dates_orchestrator({int(pk) for pk in request.POST.getlist("invoice")})
+            if count:
+                messages.success(request, f"{count} invoices now have the GSTR-1 date.")
+            else:
+                messages.error(request, "Select at least one invoice.")
+        elif request.POST.get("action") == "link_alike":
+            filed_pk, invoice_pk = (int(request.POST.get(k) or 0) for k in ("filed", "invoice"))
+            messages.success(request, link_alike_orchestrator(filed_pk, invoice_pk, request.user))
+        elif request.POST.get("action") == "add_filed":
+            service = Service.objects.filter(pk=int(request.POST.get("service") or 0)).first()
+            if service is None:
+                messages.error(request, "Select the service.")
+                return
+            inv = add_filed_invoice_orchestrator(int(request.POST.get("filed") or 0), service, request.user)
+            messages.success(request, f"{inv.invoice_no} is added to the books as Fresh. Post it from the invoice list.")
+    except ValueError as exc:
+        messages.error(request, str(exc))
+    except InternalError as exc:  # the database refuses a change in a closed FY
+        messages.error(request, str(exc).splitlines()[0])
+    except IntegrityError:  # another user did the same at the same moment
+        messages.error(request, "This was changed just now by another user. Check the list and try again.")
+
+
+@login_required
+def gst_reconciliation(request):
+    _require_setup_module(request)
+    if request.method == "POST":
+        _gst_reconciliation_action(request)
+        query = urlencode({"fy": request.POST.get("fy", "")})
+        return redirect(f"{reverse('invoice_gst_reconciliation')}?{query}")
+    today = timezone.localdate()
+    fiscal_years = list(FiscalYear.objects.filter(end_date__gte=GST_START, start_date__lte=today))
+    if fiscal_years:  # not saved: only a choice in the list
+        fiscal_years.append(FiscalYear(fy_no=ALL_YEARS, start_date=GST_START, end_date=today))
+    selected_fy = next((fy for fy in fiscal_years if fy.fy_no == request.GET.get("fy")), None)
+    if selected_fy is None and fiscal_years:
+        selected_fy = fiscal_years[0]
+    reco = None
+    if selected_fy:
+        try:
+            reco = gst_reconciliation_orchestrator(selected_fy)
+        except ValueError as exc:
+            messages.error(request, str(exc))
+    return render(
+        request,
+        "invoices/gst_reconciliation.html",
+        {
+            "fiscal_years": fiscal_years,
+            "selected_fy": selected_fy,
+            "reco": reco,
+            "services": Service.objects.all(),
+        },
+    )
+
+
+@login_required
+def gst_invoice_link(request, filed_pk: int):
+    """Record which books invoices make up one GSTR-1 invoice, and why."""
+    _require_setup_module(request)
+    if request.method == "POST":
+        try:
+            if request.POST.get("action") == "remove":
+                remove_link_orchestrator(int(request.POST.get("link") or 0), request.user)
+                messages.success(request, "The link is removed. It stays in the history below.")
+            else:
+                pks = {int(pk) for pk in request.POST.getlist("invoice")}
+                count = link_invoices_orchestrator(filed_pk, pks, request.POST.get("reason", ""), request.user)
+                messages.success(request, f"Saved: {count} invoices linked.")
+                fy_no = request.GET.get("fy") or filed_invoice_orchestrator(filed_pk)["fy_no"]
+                return redirect(f"{reverse('invoice_gst_reconciliation')}?{urlencode({'fy': fy_no})}")
+        except ValueError as exc:
+            messages.error(request, str(exc))
+        except IntegrityError:  # another user linked the same invoice at the same moment
+            messages.error(request, "A selected invoice was linked just now by another user.")
+        return redirect(request.get_full_path())  # keeps the year chosen on the page before
+    filed = filed_invoice_orchestrator(filed_pk)
+    if filed is None:
+        raise Http404("GSTR-1 invoice not found")
+    return render(request, "invoices/gst_invoice_link.html", {**filed, "back_fy": request.GET.get("fy") or filed["fy_no"]})
+
+
 @login_required
 def receipts_home(request):
     _require_setup_module(request)
@@ -320,6 +417,11 @@ def _latest_invoice_fy() -> FiscalYear | None:
     return _fiscal_year_containing_date(latest_inv.invoice_date)
 
 
+# read from the journal entry link, so new and earlier-books invoices without an entry both count as not posted
+_INVOICE_LIST_SESSION_KEY = "invoice_list_selection"
+INVOICE_LIST_STATUSES = {"all": "All", "not_posted": "Not posted to GL", "posted": "Posted to GL"}
+
+
 @login_required
 def invoice_list(request):
     _require_setup_module(request)
@@ -327,10 +429,10 @@ def invoice_list(request):
         action = request.POST.get("action")
         if action == "delete":
             inv = get_object_or_404(Invoice, pk=request.POST.get("pk"))
-            if inv.posted_gl_header_id:
+            if inv.posted_gl_header_id or inv.status == InvoiceStatus.BOOKS:
                 messages.error(
                     request,
-                    "This invoice is posted to the general ledger and cannot be deleted.",
+                    "This invoice is posted to the general ledger or is from the earlier books, and cannot be deleted.",
                 )
                 return redirect("invoices")
             udin_pks = set(inv.inv_udin_maps.values_list("udin_id", flat=True))
@@ -339,14 +441,17 @@ def invoice_list(request):
             return redirect("invoices")
         if action == "refresh_from_udin":
             inv = get_object_or_404(Invoice, pk=request.POST.get("pk"))
-            if inv.posted_gl_header_id:
-                messages.error(request, "This invoice is posted to the general ledger and cannot be refreshed.")
+            if inv.posted_gl_header_id or inv.status == InvoiceStatus.BOOKS:
+                messages.error(request, "This invoice is posted to the general ledger or is from the earlier books, and cannot be refreshed.")
                 return redirect("invoices")
             maps = list(
                 inv.inv_udin_maps.select_related("udin", "udin__client", "udin__service").order_by("line_no")
             )
             if not maps:
                 messages.error(request, "This invoice has no linked UDINs to refresh from.")
+                return redirect("invoices")
+            if len({m.udin.service_id for m in maps}) > 1:  # a UDIN's service can be edited after it was linked
+                messages.error(request, "All UDINs on one invoice must be for the same service. Correct the UDIN first.")
                 return redirect("invoices")
             map_rows = []
             for m in maps:
@@ -415,20 +520,16 @@ def invoice_list(request):
                 )
             for e in errs:
                 messages.error(request, e)
-            next_status = (request.POST.get("next_status") or "fresh").strip().lower()
-            if next_status not in ("all", "fresh", "authorised"):
-                next_status = "fresh"
-            q = urlencode({"status": next_status}) if next_status != "fresh" else ""
-            url = reverse("invoices")
-            return redirect(f"{url}?{q}" if q else url)
         return redirect("invoices")
 
-    status_filter = (request.GET.get("status") or "fresh").strip().lower()
-    if status_filter not in ("all", "fresh", "authorised"):
-        status_filter = "fresh"
+    # the last choice is kept in the session, so a reload or coming back shows the same list
+    saved = request.session.get(_INVOICE_LIST_SESSION_KEY, {})
+    status_filter = (request.GET.get("status") or saved.get("status") or "not_posted").strip().lower()
+    if status_filter not in INVOICE_LIST_STATUSES:
+        status_filter = "not_posted"
 
     fiscal_years = list(FiscalYear.objects.all())
-    fy_param = request.GET.get("fy")
+    fy_param = request.GET.get("fy") or saved.get("fy")
     if fy_param == "all":
         selected_fy = None
     elif fy_param and str(fy_param).isdigit():
@@ -437,7 +538,11 @@ def invoice_list(request):
             selected_fy = _latest_invoice_fy() or (fiscal_years[0] if fiscal_years else None)
     else:
         selected_fy = _latest_invoice_fy() or (fiscal_years[0] if fiscal_years else None)
-
+    if "status" in request.GET or "fy" in request.GET:
+        request.session[_INVOICE_LIST_SESSION_KEY] = {
+            "status": status_filter,
+            "fy": str(selected_fy.pk) if selected_fy else "all",
+        }
 
     inv_qs = Invoice.objects.select_related(
         "client", "service", "fiscal_year", "created_by", "posted_gl_header"
@@ -447,10 +552,8 @@ def invoice_list(request):
             queryset=InvUdinMap.objects.select_related("udin").order_by("line_no"),
         )
     )
-    if status_filter == "fresh":
-        inv_qs = inv_qs.filter(status=InvoiceStatus.FRESH)
-    elif status_filter == "authorised":
-        inv_qs = inv_qs.filter(status=InvoiceStatus.AUTHORISED)
+    if status_filter != "all":
+        inv_qs = inv_qs.posted_to_gl(status_filter == "posted")
     if selected_fy is not None:
         inv_qs = inv_qs.filter(
             invoice_date__gte=selected_fy.start_date,
@@ -468,14 +571,28 @@ def invoice_list(request):
         request,
         "invoices/invoices.html",
         {
-            "invoices": invoices,
+            "invoices": show_credit_notes_on(invoices),
             "status_filter": status_filter,
+            "statuses": INVOICE_LIST_STATUSES.items(),
             "fiscal_years": fiscal_years,
             "selected_fy": selected_fy,
             "totals": totals,
         },
     )
 
+
+
+@login_required
+def credit_note_list(request):
+    _require_setup_module(request)
+    if request.method == "POST":
+        n, errs = post_credit_notes_to_gl(credit_note_pks=request.POST.getlist("credit_note_id"), user=request.user)
+        if n:
+            messages.success(request, f"Posted {n} credit note(s) to the GL.")
+        for e in errs:
+            messages.error(request, e)
+        return redirect(request.get_full_path())  # the chosen year stays
+    return render(request, "invoices/credit_notes.html", credit_note_list_orchestrator(request.GET.get("fy"), request.GET.get("show")))
 
 
 @login_required
@@ -496,14 +613,15 @@ def _invoice_form_view(request, instance=None):
     udin_qs = udin_choice_queryset_for_invoice(invoice_pk=invoice_pk)
     udin_choice_meta = _udin_choice_meta(udin_qs)
 
+    if request.method == "POST" and instance is not None and instance.status == InvoiceStatus.BOOKS:
+        messages.error(request, "This invoice is from the earlier books and cannot be changed.")
+        return redirect("invoice_preview", pk=instance.pk)
     if request.method == "POST":
         form = InvoiceForm(request.POST, instance=instance)
         formset = _map_formset_for_request(data=request.POST, instance=instance)
         if form.is_valid() and formset.is_valid():
             rows = formset._cleaned_map_rows
-            first_client = rows[0][0].client
             duplicate_no = Invoice.objects.filter(
-                client=first_client,
                 invoice_no=form.cleaned_data["invoice_no"],
             )
             if instance is not None:
@@ -511,8 +629,7 @@ def _invoice_form_view(request, instance=None):
             if duplicate_no.exists():
                 form.add_error(
                     "invoice_no",
-                    f"Invoice no {form.cleaned_data['invoice_no']} already exists "
-                    f"for {first_client.client_short_name}.",
+                    f"Invoice no {form.cleaned_data['invoice_no']} already exists.",
                 )
         if form.is_valid() and formset.is_valid():
             rows = formset._cleaned_map_rows

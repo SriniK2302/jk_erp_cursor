@@ -110,7 +110,7 @@ def engagement_division_work_areas(request, division_pk):
             if source_division is None:
                 messages.error(
                     request,
-                    "Selected source division is invalid. Choose one with the same client, service, and fiscal year.",
+                    "Selected source division is invalid. Choose one with the same client, service, and financial year.",
                 )
                 return _division_work_areas_redirect()
 

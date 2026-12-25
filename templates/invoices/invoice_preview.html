@@ -257,7 +257,7 @@
         <span class="lbl">GSTN</span>
         <span>{{ invoice.client.billing_gstn|default:"—" }}</span>
         <span class="lbl">Service FY</span>
-        <span>{{ invoice.fiscal_year.fy_no }}</span>
+        <span>{{ invoice.fiscal_year_id }}</span>
         <span class="lbl">Tax</span>
         <span>{{ invoice.client.get_invoice_tax_type_display }}</span>
       </div>

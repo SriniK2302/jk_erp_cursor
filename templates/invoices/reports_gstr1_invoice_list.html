@@ -14,7 +14,7 @@
       <form method="get" class="sap-form gstr1-report-filters" action="{% url 'invoice_reports_gstr1_invoices' %}">
         <div class="gstr1-report-filters__grid">
           <div class="gstr1-report-filters__field gstr1-report-filters__field--fy">
-            <label for="id_fy">Fiscal year</label>
+            <label for="id_fy">Financial year</label>
             <select name="fy" id="id_fy" class="input-medium" required>
               {% for fy in fiscal_years %}
                 <option value="{{ fy.pk }}"{% if selected_fy and fy.pk == selected_fy.pk %} selected{% endif %}>
@@ -27,7 +27,7 @@
           {% if selected_fy and month_options %}
           <div class="gstr1-report-filters__field">
             <label for="id_month">Month <span class="muted" title="Calendar month within FY (Apr–Mar)">(FY)</span></label>
-            <select name="month" id="id_month" class="input-medium" title="Calendar month within the selected fiscal year (April–March)">
+            <select name="month" id="id_month" class="input-medium" title="Calendar month within the selected financial year (April–March)">
               {% for opt in month_options %}
                 <option value="{{ opt.value }}"{% if opt.value == selected_month_value %} selected{% endif %}>{{ opt.label }}</option>
               {% endfor %}
@@ -129,7 +129,7 @@
         </div>
       {% endif %}
     {% else %}
-      <p class="muted">No fiscal years are defined yet. Add them under <a href="{% url 'fiscal_years' %}">Setup → GL → Fiscal years</a>.</p>
+      <p class="muted">No financial years are defined yet. Add them under <a href="{% url 'fiscal_years' %}">Setup → GL → Financial years</a>.</p>
     {% endif %}
 
     <p class="muted gstr1-report-page__footer">

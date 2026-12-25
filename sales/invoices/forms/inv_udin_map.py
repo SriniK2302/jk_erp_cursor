@@ -115,6 +115,7 @@ class BaseInvUdinMapFormSet(BaseFormSet):
             return
         active = []
         client_ids = set()
+        service_ids = set()
         udin_ids = []
         for form in self.forms:
             if not hasattr(form, "cleaned_data"):
@@ -133,12 +134,15 @@ class BaseInvUdinMapFormSet(BaseFormSet):
                 form.add_error("line_amount", "Enter a non-negative amount for each fee line.")
                 continue
             client_ids.add(udin.client_id)
+            service_ids.add(udin.service_id)
             udin_ids.append(udin.pk)
             active.append((udin, cd.get("service_desc") or "", amt))
         if any(self.errors):
             return
         if len(client_ids) > 1:
             raise forms.ValidationError("All UDINs on one invoice must belong to the same client.")
+        if len(service_ids) > 1:
+            raise forms.ValidationError("All UDINs on one invoice must be for the same service.")
         if not active:
             raise forms.ValidationError("Add at least one UDIN line (zero amount is allowed).")
         self._cleaned_map_rows = active

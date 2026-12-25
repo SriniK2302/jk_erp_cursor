@@ -32,7 +32,7 @@
         <label for="{{ form.fiscal_year.id_for_label }}">FY</label>
         <div class="sap-control control-with-action">
           {{ form.fiscal_year }}
-          <a href="{% url 'fiscal_year_create' %}" target="_blank" rel="noopener noreferrer" class="label-action-link" title="Add Fiscal Year">+</a>
+          <a href="{% url 'fiscal_year_create' %}" target="_blank" rel="noopener noreferrer" class="label-action-link" title="Add Financial Year">+</a>
           {% if form.fiscal_year.errors %}
             <span class="field-error">{{ form.fiscal_year.errors.0 }}</span>
           {% endif %}

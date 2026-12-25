@@ -1,5 +1,5 @@
 from sales.invoices.invoice_lines import build_invoice_lines_from_map_entries
-from sales.invoices.models import InvUdinMap, Invoice, InvoiceLine
+from sales.invoices.models import InvUdinMap, Invoice, InvoiceServiceLine
 from sales.invoices.narration_build import header_narration_from_udin_rows
 
 
@@ -25,19 +25,9 @@ def persist_maps_and_lines(
         map_entries=entries,
         invoice_tax_type=invoice_tax_type,
     )
-    InvoiceLine.objects.filter(invoice=invoice).delete()
-    for row in lines:
-        InvoiceLine.objects.create(
-            invoice=invoice,
-            line_no=row["line_no"],
-            line_type=row["line_type"],
-            line_base_amount=row["line_base_amount"],
-            percentage=row["percentage"],
-            item_amount=row["item_amount"],
-            line_description=row.get("line_description") or "",
-        )
+    InvoiceServiceLine.replace(invoice, lines, [udin.service_id for udin, _desc, _amount in map_rows])
     if not (invoice.narration or "").strip():
-        filled = header_narration_from_udin_rows(map_rows).strip()
+        filled = header_narration_from_udin_rows(map_rows).strip()[:500]
         if filled:
             Invoice.objects.filter(pk=invoice.pk).update(narration=filled)
             invoice.narration = filled

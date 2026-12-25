@@ -1,0 +1,120 @@
+{% extends "base.html" %}
+{% load indian_numbers %}
+
+{% block title %}Credit Notes · JK ERP{% endblock %}
+
+{% block content %}
+<div class="page invoices-page">
+  <section class="home-frame">
+    <header class="page-header">
+      <h1>Credit Notes</h1>
+    </header>
+
+    <div class="sales-top-actions" aria-label="Related pages">
+      <a href="{% url 'sales_hub' %}" class="button button-secondary">← Manage Invoices</a>
+      <a href="{% url 'invoices' %}" class="button button-secondary">Invoices</a>
+    </div>
+
+    <form method="get" class="sap-form filter-line">
+      <input type="hidden" name="show" value="{{ show }}">
+      <div class="sap-inline-field">
+        <label for="id_cn_list_fy">Financial year</label>
+        <select name="fy" id="id_cn_list_fy" onchange="this.form.submit()">
+          <option value="all">All years</option>
+          {% for fy in fiscal_years %}
+            <option value="{{ fy.pk }}"{% if selected_fy.pk == fy.pk %} selected{% endif %}>{{ fy.fy_no }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <nav class="filter-line__tiles" aria-label="Show">
+        {% for value, label in show_tiles %}
+          <a class="tile-link" href="?fy={{ selected_fy.pk|default:"all" }}&amp;show={{ value }}"{% if show == value %} aria-current="page"{% endif %}>{{ label }}</a>
+        {% endfor %}
+      </nav>
+      <span class="muted">
+        TV: {{ totals.tv|default:0|indian_amount }}
+        &nbsp;|&nbsp; Taxes: {{ totals.taxes|default:0|indian_amount }}
+        &nbsp;|&nbsp; Gross: {{ totals.gross|default:0|indian_amount }}
+      </span>
+      <div class="filter-line__actions">
+        <button type="submit" class="button button-compact" id="postCreditNotesBtn" form="postCreditNotesForm" disabled>Authorise selected &amp; post to GL</button>
+      </div>
+    </form>
+
+    <form id="postCreditNotesForm" method="post">{% csrf_token %}</form>
+
+    <div class="grid-panel" data-grid-root data-grid-id="credit-notes" data-grid-no-resize="1" data-default-sort-col="2" data-default-sort-dir="desc">
+      <div class="grid-toolbar">
+        <input type="search" class="grid-search" placeholder="Search credit notes..." aria-label="Search credit notes" data-grid-search>
+        <span class="muted grid-count" data-grid-count></span>
+      </div>
+      <div class="table-wrap">
+        <table class="data-grid data-grid-wrap invoices-grid">
+          <thead>
+            <tr>
+              <th class="col-check num" scope="col">
+                <input type="checkbox" id="selectAllCreditNotes" title="Select all visible rows that can be posted" aria-label="Select all credit notes that can be posted">
+              </th>
+              <th>CN No</th>
+              <th>Date</th>
+              <th>Client</th>
+              <th>Invoice No</th>
+              <th class="num">TV</th>
+              <th class="num">Taxes</th>
+              <th class="num">Gross</th>
+              <th>GL status</th>
+              <th>Remarks</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in credit_notes %}
+              <tr data-grid-row id="{{ row.cn_no }}">
+                <td class="col-check num">
+                  {% with why=row.why_not_postable %}
+                    {% if why %}
+                      <span class="muted" title="Cannot be posted: {{ why }}">—</span>
+                    {% else %}
+                      <input type="checkbox" name="credit_note_id" value="{{ row.pk }}" form="postCreditNotesForm" class="cn-check" aria-label="Select credit note {{ row.cn_no }}">
+                    {% endif %}
+                  {% endwith %}
+                </td>
+                <td><div class="dg-td-stack">{{ row.cn_no }}</div></td>
+                <td><div class="dg-td-stack">{{ row.cn_date|date:"Y-m-d" }}</div></td>
+                <td><div class="dg-td-stack">{{ row.client.client_short_name }}</div></td>
+                <td><div class="dg-td-stack">{{ row.inv_no }}</div></td>
+                <td class="num"><div class="dg-td-stack">{{ row.cn_tv|indian_amount }}</div></td>
+                <td class="num"><div class="dg-td-stack">{{ row.tax|indian_amount }}</div></td>
+                <td class="num"><div class="dg-td-stack">{{ row.cn_gross|indian_amount }}</div></td>
+                <td><div class="dg-td-stack">{{ row.gl_status }}</div></td>
+                <td><div class="dg-td-stack">{{ row.remarks }}</div></td>
+              </tr>
+            {% empty %}
+              <tr data-grid-empty>
+                <td colspan="10" class="muted"><div class="dg-td-stack">No credit notes in this selection.</div></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <p class="muted grid-no-results" data-grid-no-results hidden>No matching credit notes found.</p>
+    </div>
+
+    <script>
+    (function () {
+      var master = document.getElementById("selectAllCreditNotes");
+      var btn = document.getElementById("postCreditNotesBtn");
+      var boxes = Array.prototype.slice.call(document.querySelectorAll("input.cn-check"));
+      master.disabled = !boxes.length;
+      document.addEventListener("change", function (e) {
+        if (e.target === master) {
+          boxes.forEach(function (b) { b.checked = master.checked && !b.closest("tr").hidden; });
+        }
+        var n = boxes.filter(function (b) { return b.checked; }).length;
+        master.checked = n > 0 && n === boxes.length;
+        btn.disabled = !n;
+      });
+    })();
+    </script>
+  </section>
+</div>
+{% endblock %}

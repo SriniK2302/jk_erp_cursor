@@ -355,7 +355,7 @@ def extract_period(text: str) -> tuple[date, date] | None:
 
 
 def fy_label_for_date(d: date) -> tuple[str, date, date] | None:
-    """Returns (fy_no, fy_start, fy_end) for the fiscal year containing ``d``."""
+    """Returns (fy_no, fy_start, fy_end) for the financial year containing ``d``."""
     from gl.fiscal_years.models import FiscalYear
 
     fy = (
@@ -463,7 +463,7 @@ def _resolve_fields(text: str, stem: str) -> tuple[dict, list[str]]:
         fields["fy_no"] = fy_no
         fields["is_full_fy"] = period == (fy_start, fy_end)
     else:
-        missing.append("fiscal year")
+        missing.append("financial year")
 
     if not bank_party:
         missing.append("bank/party name")

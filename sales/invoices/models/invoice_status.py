@@ -6,3 +6,4 @@ class InvoiceStatus(models.TextChoices):
 
     FRESH = "fresh", "Fresh"
     AUTHORISED = "authorised", "Authorised"
+    BOOKS = "books", "Not posted to GL"  # came from the earlier books: no journal entry of its own; can be posted from FY26 (Invoice.why_not_postable)

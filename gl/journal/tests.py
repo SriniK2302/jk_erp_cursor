@@ -10,7 +10,7 @@ from gl.fiscal_years.models import FiscalYear
 
 from .models import GlHeader, GlLine, TbTable, TbTableMonth
 from .posting import GlAuthorisedVoucherLineSpec, GlAuthorisedVoucherPosting
-from .tb_sync import apply_tb_delta_for_gl_header, rebuild_tb_table_from_gl_lines
+from .tb_sync import apply_tb_delta_for_gl_header, rebuild_tb_table_from_gl_lines, rebuild_tb_table_month_from_gl_lines
 from .trial_balance_report import build_gl_trial_balance_rows
 
 
@@ -241,6 +241,22 @@ class TbTableSyncTests(TestCase):
         self.assertEqual(mrecv.period_from, date(2026, 5, 1))
         self.assertEqual(mrecv.period_to, date(2026, 5, 31))
         self.assertEqual(mrecv.amount, Decimal("118.00"))
+
+    def test_only_annual_tb_up_to_fy26(self):
+        fy26 = FiscalYear.objects.create(
+            fy_no="TB26", start_date=date(2025, 4, 1), end_date=date(2026, 3, 31), created_by=self.user
+        )
+        hdr = GlHeader.objects.create(
+            tran_date=date(2026, 3, 31), tran_id="TB-26", source=GlHeader.Source.SALES, created_by=self.user
+        )
+        for no, account, amount in ((1, self.coa_recv, 118), (2, self.coa_fee, -118)):
+            GlLine.objects.create(header=hdr, line_no=no, account=account, amount=Decimal(amount))
+        hdr.status = GlHeader.Status.AUTHORISED
+        hdr.save(update_fields=["status"])
+        apply_tb_delta_for_gl_header(hdr)
+        self.assertEqual(TbTable.objects.filter(fiscal_year=fy26).count(), 2)
+        self.assertEqual(rebuild_tb_table_month_from_gl_lines(), 0)
+        self.assertEqual(TbTableMonth.objects.count(), 0)
 
     def test_rebuild_tb_table_from_gl_lines(self):
         hdr = GlHeader.objects.create(

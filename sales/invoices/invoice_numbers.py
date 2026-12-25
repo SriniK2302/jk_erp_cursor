@@ -30,13 +30,12 @@ def next_invoice_no(
     """
     fy = fy_no_from_calendar_date(invoice_date)
     start, end = fy_window_for_date(invoice_date)
-    qs = Invoice.objects.filter(
-        client_id=client.pk,
-        invoice_date__gte=start,
-        invoice_date__lte=end,
-    )
+    code = (client.client_code or "").strip().upper()
+    prefix = f"{fy}-{code}-"
+    qs = Invoice.objects.filter(invoice_no__startswith=prefix)
     if exclude_invoice_id is not None:
         qs = qs.exclude(pk=exclude_invoice_id)
-    serial = qs.count() + 1
-    code = (client.client_code or "").strip().upper()
-    return f"{fy}-{code}-{serial:03d}"
+    # highest serial + 1: numbers from the earlier books have gaps, so counting could repeat one
+    used = [no[len(prefix):] for no in qs.values_list("invoice_no", flat=True)]
+    serial = max((int(n) for n in used if n.isdigit()), default=0) + 1
+    return f"{prefix}{serial:03d}"

@@ -106,7 +106,7 @@ def _audit_query_mail_context(q: AuditQuery) -> dict:
         f"Dear Team,\n\n"
         f"Please review the following {note_label.lower()} item.\n\n"
         f"Client: {e.client.display_name}\n"
-        f"Fiscal year: {e.fiscal_year.fy_no}\n"
+        f"Financial year: {e.fiscal_year.fy_no}\n"
         f"Service: {e.service.service_desc}\n"
         f"Division: {division_name if division_name != '—' else 'No division'}\n"
         f"Work area: {work_area_name}\n"

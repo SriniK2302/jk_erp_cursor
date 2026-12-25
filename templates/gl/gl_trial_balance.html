@@ -7,13 +7,13 @@
   <section class="home-frame">
     <header class="page-header">
       <h1>GL Trial Balance</h1>
-      <p class="muted">Choose a <strong>fiscal year</strong> and <strong>Show report</strong>. Leave <strong>Period</strong> as <em>Full year</em> to use GL posting rules (in-period activity, or brought-forward BS + Retained Earnings when the FY has no postings). Choose a <strong>calendar month</strong> within the FY to load balances from <code>tb_table_month</code> (posting-month buckets). With <strong>YTD</strong> checked (default), amounts are <strong>cumulative</strong> from the first month of the FY through the selected month; uncheck for that month only. Positive net → Debit; negative → Credit.</p>
+      <p class="muted">Choose a <strong>financial year</strong> and <strong>Show report</strong>. Leave <strong>Period</strong> as <em>Full year</em> to use GL posting rules (in-period activity, or brought-forward BS + Retained Earnings when the FY has no postings). Choose a <strong>calendar month</strong> within the FY to load balances from <code>tb_table_month</code> (posting-month buckets). With <strong>YTD</strong> checked (default), amounts are <strong>cumulative</strong> from the first month of the FY through the selected month; uncheck for that month only. Positive net → Debit; negative → Credit.</p>
     </header>
 
     {% if fiscal_years %}
       <form method="get" class="sap-form" action="{% url 'gl_trial_balance' %}">
         <div class="sap-row">
-          <label for="id_gl_tb_fy">Fiscal year</label>
+          <label for="id_gl_tb_fy">Financial year</label>
           <div class="sap-control">
             <select name="fy" id="id_gl_tb_fy" class="input-medium" required>
               {% for fy in fiscal_years %}
@@ -39,7 +39,7 @@
                 </option>
               {% endfor %}
             </select>
-            <p class="muted invoice-udin-hint">Monthly view reads <strong>tb_table_month</strong>. The period list updates when you change fiscal year.</p>
+            <p class="muted invoice-udin-hint">Monthly view reads <strong>tb_table_month</strong>. The period list updates when you change financial year.</p>
           </div>
         </div>
         <div class="sap-row">
@@ -144,13 +144,13 @@
                 No <strong>tb_table_month</strong> rows for {{ selected_fy.fy_no }} and {{ month_label }}. Post journals for that month or run <code>python manage.py sync_gl_tb</code>.
               {% endif %}
             {% else %}
-              Nothing to report for this fiscal year under the current rules (no Authorised GL lines in-period, and no brought-forward balances).
+              Nothing to report for this financial year under the current rules (no Authorised GL lines in-period, and no brought-forward balances).
             {% endif %}
           </p>
         {% endif %}
       {% endif %}
     {% else %}
-      <p class="muted">No fiscal years are defined. Add them under <a href="{% url 'fiscal_years' %}">Setup → GL → Fiscal years</a>.</p>
+      <p class="muted">No financial years are defined. Add them under <a href="{% url 'fiscal_years' %}">Setup → GL → Financial years</a>.</p>
     {% endif %}
 
     <p class="muted" style="margin-top: 1.25rem;">

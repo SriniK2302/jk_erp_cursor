@@ -3,7 +3,7 @@ from django.core.exceptions import ValidationError
 from django.db import models
 
 
-class GlHeader(models.Model):
+class GlHeaderBase(models.Model):
     """Journal header: one logical GL transaction (voucher / document)."""
 
     class Source(models.TextChoices):
@@ -43,16 +43,18 @@ class GlHeader(models.Model):
         default=Status.FRESH,
         db_index=True,
     )
+    fy = models.CharField(max_length=4, blank=True, null=True)
+    book = models.CharField(max_length=20, blank=True, null=True)
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.PROTECT,
-        related_name="created_gl_headers",
+        related_name="created_%(class)s_set",
     )
     created_on = models.DateTimeField(auto_now_add=True)
     updated_on = models.DateTimeField(auto_now=True)
 
     class Meta:
-        db_table = "gl_header"
+        abstract = True
         ordering = ["-tran_date", "-rec_id"]
 
     def __str__(self):
@@ -60,7 +62,7 @@ class GlHeader(models.Model):
 
     def save(self, *args, **kwargs):
         if self.pk:
-            prior = GlHeader.objects.filter(pk=self.pk).values("status").first()
+            prior = type(self).objects.filter(pk=self.pk).values("status").first()
             if prior and prior["status"] == self.Status.AUTHORISED:
                 raise ValidationError(
                     "Authorised GL header cannot be edited. Create a reversal/adjustment entry instead."
@@ -73,3 +75,25 @@ class GlHeader(models.Model):
                 "Authorised GL header cannot be deleted. Create a reversal entry instead."
             )
         return super().delete(*args, **kwargs)
+
+
+class GlHeader(GlHeaderBase):
+    """Entries of the firm's book (JK)."""
+
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="created_gl_headers",
+    )
+
+    class Meta(GlHeaderBase.Meta):
+        abstract = False
+        db_table = "journal_entries"
+
+
+class GlHeaderKs(GlHeaderBase):
+    """Entries of Srinivasan K's own book (KS)."""
+
+    class Meta(GlHeaderBase.Meta):
+        abstract = False
+        db_table = "journal_entries_ks"

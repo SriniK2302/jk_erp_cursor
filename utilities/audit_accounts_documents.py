@@ -74,7 +74,7 @@ NAMING_RULES_AUDIT_ACCOUNTS: tuple[str, ...] = (
 # --- Filing rules (folder hierarchy aligned with names) ---
 
 FILING_RULES_AUDIT_ACCOUNTS: tuple[str, ...] = (
-    "Root by fiscal year (or statutory year for tax), then client or entity, then engagement or workstream.",
+    "Root by financial year (or statutory year for tax), then client or entity, then engagement or workstream.",
     "Under engagement, split Audit vs Accounts / Tax at a top level so search and permissions can differ.",
     "Keep Excel lead sheets and PDF finals in predictable siblings (e.g. …/working/ vs …/deliverables/).",
     "Do not mix personal or unrelated documents inside audit or accounts trees; use a general inbox instead.",

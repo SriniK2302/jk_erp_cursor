@@ -67,7 +67,7 @@ class Command(BaseCommand):
             manifest_buffer = io.StringIO()
             writer = csv.writer(manifest_buffer)
             writer.writerow([
-                "Category", "Legacy ID", "Client", "Fiscal Year", "Service",
+                "Category", "Legacy ID", "Client", "Financial Year", "Service",
                 "Division", "Work Area / Standard Document", "Description",
                 "Original Filename", "Path In Zip", "Status",
             ])

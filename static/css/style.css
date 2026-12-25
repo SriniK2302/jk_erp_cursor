@@ -3013,19 +3013,23 @@ button.ref-doc-category-chip:hover {
   background: color-mix(in srgb, var(--panel) 78%, transparent);
 }
 
-/* Invoices list: UDIN on one line without overlapping the next column.
-   `data-grid-wrap` uses table-layout:fixed which squeezed the UDIN cell; use auto here. */
-.data-grid.invoices-grid {
-  table-layout: auto;
+.invoices-page {
+  max-width: 96rem;
 }
 
-.data-grid.invoices-grid th.col-udin,
-.data-grid.invoices-grid td.col-udin {
-  min-width: 26ch;
+/* Invoices list: one line for each invoice; the columns take the width of their text. */
+.data-grid.invoices-grid {
+  table-layout: auto;
+  font-size: 0.78rem;
+}
+
+.data-grid.invoices-grid th,
+.data-grid.invoices-grid td {
+  padding: 0.12rem 0.4rem;
   white-space: nowrap;
   overflow-wrap: normal;
   word-break: normal;
-  vertical-align: top;
+  vertical-align: middle;
 }
 
 /* Block wrapper: raw text in <td> shares a row baseline grid with siblings; a block child
@@ -3913,4 +3917,185 @@ button.ref-doc-category-chip:hover {
 .footer-link {
   margin: 0;
   text-align: center;
+}
+
+.filter-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem 1rem;
+}
+
+.filter-line label {
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+
+.filter-line__tiles {
+  display: flex;
+  gap: 0.35rem;
+}
+
+.filter-line__tiles .tile-link {
+  display: inline-flex;
+  padding: 0.3rem;
+  border-radius: 6px;
+}
+
+.filter-line__tiles .tile-link[aria-current="page"] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+
+.filter-line .sap-inline-field {
+  flex: 0 0 auto;
+}
+
+.filter-line .sap-inline-field select {
+  width: auto;
+}
+
+.filter-line__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.button-selected {
+  outline: 2px solid var(--text);
+  outline-offset: 1px;
+}
+
+.contra-row td {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+/* Post Journal Entries: one line per transaction */
+.post-page {
+  max-width: 96rem;
+}
+
+.post-page__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.post-page__head h1 {
+  font-size: 1.15rem;
+}
+
+.post-page__head a,
+.post-page .filter-line {
+  font-size: 0.82rem;
+}
+
+.post-page .filter-line {
+  align-items: center;
+  gap: 0.5rem 0.9rem;
+  padding: 0.35rem 0.6rem;
+}
+
+.post-page .filter-line .sap-inline-field {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.post-page .filter-line__actions .button {
+  padding: 0.22rem 0.65rem;
+  font-size: 0.8rem;
+}
+
+.post-table-wrap {
+  max-height: calc(100vh - 12rem);
+  overflow: auto;
+}
+
+.post-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8rem;
+}
+
+.post-table th,
+.post-table td {
+  padding: 0.18rem 0.5rem;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.post-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface);
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.post-table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.post-table__text {
+  max-width: 28rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.post-table tbody tr:hover td {
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+
+.post-table input[type="text"] {
+  width: 100%;
+  min-width: 13rem;
+  padding: 0.12rem 0.35rem;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+}
+
+.post-table input[type="text"]:hover,
+.post-table input[type="text"]:focus {
+  border-color: var(--accent);
+}
+
+.post-table input[type="text"]:placeholder-shown {
+  border-color: var(--border);
+}
+
+.post-table summary {
+  cursor: pointer;
+}
+
+.post-table input[type="checkbox"] {
+  display: block;
+  margin: 0;
+}
+
+.post-page .filter-line__actions .muted {
+  font-size: 0.8rem;
+}
+
+/* The row opened from another page's link, e.g. a credit note from its invoice. */
+.data-grid tr:target > td {
+  background: rgba(255, 200, 60, 0.25);
+}
+
+.posted-row td {
+  background: rgba(74, 222, 128, 0.08);
+}
+
+.posted-mark {
+  color: #4ade80;
+  font-weight: 600;
 }

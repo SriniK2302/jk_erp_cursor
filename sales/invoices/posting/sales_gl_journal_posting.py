@@ -12,7 +12,7 @@ from gl.journal.models import GlHeader, gl_amount_rounded
 from gl.journal.posting import GlAuthorisedVoucherLineSpec, GlAuthorisedVoucherPosting
 
 from ..invoice_lines import LINE_CGST, LINE_IGST, LINE_SGST, money2
-from ..models import Invoice
+from ..models import CreditNote, Invoice
 
 TRAN_ID_PREFIX = "Sales-"
 
@@ -67,9 +67,9 @@ def _require_sales_ledger_settings() -> SalesLedgerSettings:
 
 
 def _build_voucher_line_specs(
-    settings: SalesLedgerSettings, invoice: Invoice, ym: str
+    settings: SalesLedgerSettings, invoice: Invoice, ym: str, *, reverse: bool = False
 ) -> list[GlAuthorisedVoucherLineSpec]:
-    """Sales-only journal shape; GL persist is delegated to ``GlAuthorisedVoucherPosting``."""
+    """Sales-only journal shape, or its reverse for a credit note; GL persist is delegated to ``GlAuthorisedVoucherPosting``."""
     tv = money2(invoice.inv_taxable_value)
     gross = money2(invoice.inv_gross)
     taxes = _tax_amounts_from_lines(invoice)
@@ -114,11 +114,12 @@ def _build_voucher_line_specs(
     return [
         GlAuthorisedVoucherLineSpec(
             account=account,
-            amount=amount,
+            amount=-amount if reverse else amount,
             line_description=desc,
             ym=ym,
             rm_or=ym,
             value_ym=ym,
+            client_id=invoice.client_id if account == settings.sales_ledger_control_account else None,
         )
         for account, amount, desc in rows
     ]
@@ -142,5 +143,18 @@ class SalesGlJournalPosting:
             narration=narration,
             header_ym=ym,
             line_specs=line_specs,
+            created_by=user,
+        )
+
+    def execute_credit_note(self, *, invoice: Invoice, credit_note: CreditNote, user) -> GlHeader:
+        """Dr fees and GST, Cr receivables: the invoice's own entry the other way round, on the credit note's date."""
+        ym = ym_from_invoice_date(credit_note.cn_date)
+        return self._gl_voucher.execute(
+            tran_date=credit_note.cn_date,
+            tran_id=credit_note.tran_id,
+            source=GlHeader.Source.SALES,
+            narration=f"Credit note {credit_note.cn_no} for inv no. {invoice.invoice_no}",
+            header_ym=ym,
+            line_specs=_build_voucher_line_specs(_require_sales_ledger_settings(), invoice, ym, reverse=True),
             created_by=user,
         )

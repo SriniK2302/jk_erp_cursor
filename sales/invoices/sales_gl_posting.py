@@ -40,9 +40,14 @@ def bulk_post_fresh_invoices_to_gl(*, invoice_pks: list[int], user) -> tuple[int
     )
 
 
+def post_credit_notes_to_gl(*, credit_note_pks: list, user) -> tuple[int, list[str]]:
+    return _default_orchestrator.post_credit_notes_to_gl(credit_note_pks=credit_note_pks, user=user)
+
+
 __all__ = [
     "TRAN_ID_PREFIX",
     "bulk_post_fresh_invoices_to_gl",
+    "post_credit_notes_to_gl",
     "post_fresh_invoice_to_gl",
     "ym_from_invoice_date",
 ]

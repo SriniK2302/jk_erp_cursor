@@ -15,6 +15,10 @@
         <span class="tile-title">Invoices</span>
         <span class="tile-subtitle">Review issued invoices, add rows, preview and edit</span>
       </a>
+      <a class="tile-link" href="{% url 'credit_notes' %}">
+        <span class="tile-title">Credit Notes</span>
+        <span class="tile-subtitle">View credit notes, their invoices and GL status</span>
+      </a>
       <a class="tile-link" href="{% url 'udins' %}">
         <span class="tile-title">UDINs</span>
         <span class="tile-subtitle">Manage working UDIN records and import from source</span>
@@ -26,6 +30,10 @@
       <a class="tile-link" href="{% url 'receipts' %}">
         <span class="tile-title">Receipts</span>
         <span class="tile-subtitle">Record and track payment receipts (coming soon)</span>
+      </a>
+      <a class="tile-link" href="{% url 'invoice_gst_reconciliation' %}">
+        <span class="tile-title">Reconcile invoices with GST</span>
+        <span class="tile-subtitle">Year by year: invoices in the books against GSTR-1 filed</span>
       </a>
       <a class="tile-link" href="{% url 'invoice_reports' %}">
         <span class="tile-title">Reports</span>

@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+
+{% block title %}Bank Transactions – Posting Rules · JK ERP{% endblock %}
+
+{% block content %}
+<div class="page">
+  <section class="home-frame">
+    <header class="page-header">
+      <h1>Bank Transactions – Posting Rules</h1>
+    </header>
+
+    <div class="grid-panel" data-grid-root>
+      <div class="grid-toolbar">
+        <input type="search" class="grid-search" placeholder="Search..." aria-label="Search posting rules" data-grid-search>
+        <span class="muted grid-count" data-grid-count></span>
+      </div>
+
+      <div class="table-wrap">
+        <table class="data-grid">
+          <thead>
+            <tr>
+              <th>Applies to</th>
+              <th>Narration has</th>
+              <th>Account</th>
+              <th>Remark</th>
+              <th class="col-actions">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for rule in rules %}
+              <tr data-grid-row>
+                <td>{{ rule.get_applies_to_display }}</td>
+                <td>{{ rule.narration_text }}{% if rule.debit_only %} · Debit only{% endif %}</td>
+                <td>{{ rule.account.account_name }}{% if rule.cross_posting %}{% if rule.account %} · {% endif %}Cross posting{% elif not rule.account %}You decide each time{% endif %}</td>
+                <td>{{ rule.remark }}</td>
+                <td class="col-actions">
+                  {% include "includes/grid_row_actions.html" with list_url_name="bank_transactions_posting_rules" edit_url_name="bank_transactions_posting_rule_edit" edit_pk=rule.id pk=rule.id delete_action="delete" confirm_message="Delete this rule? Entries already posted do not change." %}
+                </td>
+              </tr>
+            {% empty %}
+              <tr data-grid-empty><td colspan="5" class="muted">No rules yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <p class="muted grid-no-results" data-grid-no-results hidden>No matching records found.</p>
+    </div>
+
+    <div class="page-actions">
+      <a href="{% url 'bank_transactions_posting_rule_create' %}" class="button">Add rule</a>
+    </div>
+    <p class="muted"><a href="{% url 'bank_transactions_post_journal_entries' %}">Post Journal Entries</a> · <a href="{% url 'bank_transactions_hub' %}">← Bank Transactions</a></p>
+  </section>
+</div>
+{% endblock %}

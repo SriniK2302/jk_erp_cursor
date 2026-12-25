@@ -20,6 +20,9 @@ from gl.fiscal_years.models import FiscalYear
 from .models import GlHeader, GlLine, TbTable, TbTableMonth, gl_amount_rounded
 
 
+MONTHLY_TB_FROM = date(2026, 4, 1)  # up to FY26 there is only the annual TB
+
+
 def calendar_month_bounds(tran_date: date) -> tuple[date, date]:
     """First and last calendar day of the month containing ``tran_date``."""
     y, m = tran_date.year, tran_date.month
@@ -39,9 +42,11 @@ def fiscal_year_for_tran_date(tran_date):
     )
 
 
-def apply_tb_delta_for_gl_header(header: GlHeader) -> None:
+def apply_tb_delta_for_gl_header(header: GlHeader, *, sign: int = 1) -> None:
     """
     Add this voucher's line amounts into ``tb_table`` for the header's fiscal year.
+
+    ``sign=-1`` takes them out again, before an entry is changed or removed.
 
     No-op if the header is not Authorised or no fiscal year matches ``tran_date``.
     """
@@ -52,7 +57,7 @@ def apply_tb_delta_for_gl_header(header: GlHeader) -> None:
         return
     with transaction.atomic():
         for line in header.lines.order_by("line_no"):
-            amt = gl_amount_rounded(line.amount)
+            amt = sign * gl_amount_rounded(line.amount)
             acct = line.account_id
             row = (
                 TbTable.objects.select_for_update()
@@ -66,6 +71,9 @@ def apply_tb_delta_for_gl_header(header: GlHeader) -> None:
             else:
                 row.amount = gl_amount_rounded(row.amount + amt)
                 row.save(update_fields=["amount", "updated_on"])
+
+            if header.tran_date < MONTHLY_TB_FROM:
+                continue
 
             p_start, p_end = calendar_month_bounds(header.tran_date)
             mrow = (
@@ -132,7 +140,7 @@ def rebuild_tb_table_month_from_gl_lines() -> int:
     """
     buckets: dict[tuple[int, date, str], Decimal] = {}
     for line in (
-        GlLine.objects.filter(header__status=GlHeader.Status.AUTHORISED)
+        GlLine.objects.filter(header__status=GlHeader.Status.AUTHORISED, header__tran_date__gte=MONTHLY_TB_FROM)
         .select_related("header")
         .order_by("header_id", "line_no")
     ):
