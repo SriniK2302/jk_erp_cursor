@@ -117,7 +117,7 @@ def _build_voucher_line_specs(
             amount=-amount if reverse else amount,
             line_description=desc,
             ym=ym,
-            rm_or=ym,
+            ym_or=ym,
             value_ym=ym,
             client_id=invoice.client_id if account == settings.sales_ledger_control_account else None,
         )

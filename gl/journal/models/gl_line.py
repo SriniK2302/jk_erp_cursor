@@ -31,12 +31,12 @@ class GlLineBase(models.Model):
         db_index=True,
         help_text="Line reporting month (M YYYY MM as stored).",
     )
-    rm_or = models.CharField(
+    ym_or = models.CharField(
         max_length=12,
         blank=True,
         default="",
         db_index=True,
-        help_text="RM / OR month key (M YYYY MM as stored).",
+        help_text="Overrides ym (M YYYY MM). On the JK lines a database trigger copies it to ym when it changes.",
     )
     value_ym = models.CharField(
         max_length=12,
@@ -74,7 +74,7 @@ class GlLineBase(models.Model):
                 "line_description",
                 "amount",
                 "ym",
-                "rm_or",
+                "ym_or",
                 "value_ym",
             ).first()
             if prior is None:
@@ -87,7 +87,7 @@ class GlLineBase(models.Model):
                     prior["line_description"] != self.line_description,
                     gl_amount_rounded(prior["amount"]) != gl_amount_rounded(self.amount),
                     prior["ym"] != self.ym,
-                    prior["rm_or"] != self.rm_or,
+                    prior["ym_or"] != self.ym_or,
                 ]
             )
             if changed_non_value_period:
@@ -126,6 +126,8 @@ class GlLine(GlLineBase):
         to_field="account_code",
         db_column="account_code",
     )
+    main_analysis = models.CharField(max_length=200, blank=True, null=True)
+    sub_analysis = models.CharField(max_length=50, blank=True, null=True)
 
     objects = GlLineQuerySet.as_manager()
 

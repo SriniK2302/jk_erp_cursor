@@ -21,7 +21,7 @@ class GlAuthorisedVoucherLineSpec:
     amount: Decimal
     line_description: str = ""
     ym: str = ""
-    rm_or: str | None = None
+    ym_or: str | None = None
     value_ym: str | None = None
     client_id: int | None = None
 
@@ -74,7 +74,7 @@ class GlAuthorisedVoucherPosting:
         )
         for i, spec in enumerate(specs, start=1):
             ym = spec.ym or ""
-            rm = spec.rm_or if spec.rm_or is not None else ym
+            rm = spec.ym_or if spec.ym_or is not None else ym
             vym = spec.value_ym if spec.value_ym is not None else ym
             self._line_model.objects.create(
                 header=hdr,
@@ -83,7 +83,7 @@ class GlAuthorisedVoucherPosting:
                 line_description=spec.line_description or "",
                 amount=gl_amount_rounded(spec.amount),
                 ym=ym,
-                rm_or=rm,
+                ym_or=rm,
                 value_ym=vym,
                 client_id=spec.client_id,
             )

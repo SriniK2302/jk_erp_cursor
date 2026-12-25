@@ -343,7 +343,7 @@ class BankJournalPostingOrchestrator:
             header_ym=ym,
             line_specs=[
                 GlAuthorisedVoucherLineSpec(
-                    account=account, amount=amount, line_description=narration[:500], ym=ym, rm_or="", client_id=client_id
+                    account=account, amount=amount, line_description=narration[:500], ym=ym, ym_or="", client_id=client_id
                 )
                 for account, amount, client_id in zip(
                     sides, (line.net_debit, -line.net_debit), (None, client and client.pk)

@@ -68,7 +68,7 @@ class AuthorisedGlGuardsTests(TestCase):
             line_description="Receivable",
             amount=Decimal("100.00"),
             ym="M 2026 04",
-            rm_or="M 2026 04",
+            ym_or="M 2026 04",
             value_ym="M 2026 04",
         )
         GlHeader.objects.filter(pk=hdr.pk).update(status=GlHeader.Status.AUTHORISED)
@@ -123,7 +123,7 @@ class GlAuthorisedVoucherPostingTests(TestCase):
                     amount=Decimal("100.00"),
                     line_description="Dr",
                     ym=ym,
-                    rm_or=ym,
+                    ym_or=ym,
                     value_ym=ym,
                 ),
                 GlAuthorisedVoucherLineSpec(
@@ -131,7 +131,7 @@ class GlAuthorisedVoucherPostingTests(TestCase):
                     amount=Decimal("-100.00"),
                     line_description="Cr",
                     ym=ym,
-                    rm_or=ym,
+                    ym_or=ym,
                     value_ym=ym,
                 ),
             ],
@@ -140,6 +140,13 @@ class GlAuthorisedVoucherPostingTests(TestCase):
         self.assertEqual(hdr.status, GlHeader.Status.AUTHORISED)
         self.assertEqual(hdr.source, GlHeader.Source.PAYROLL)
         self.assertEqual(hdr.lines.count(), 2)
+
+        # database trigger: ym follows ym_or, on that line only; cleared, it is the month of the entry date again
+        first = hdr.lines.filter(line_no=1)
+        first.update(ym_or="M 2026 07")
+        self.assertEqual(list(hdr.lines.order_by("line_no").values_list("ym", flat=True)), ["M 2026 07", ym])
+        first.update(ym_or="")
+        self.assertEqual(first.get().ym, ym)
 
     def test_unbalanced_voucher_rejected(self):
         posting = GlAuthorisedVoucherPosting()
@@ -213,7 +220,7 @@ class TbTableSyncTests(TestCase):
             line_description="Dr",
             amount=Decimal("118.00"),
             ym="M 2026 05",
-            rm_or="M 2026 05",
+            ym_or="M 2026 05",
             value_ym="M 2026 05",
         )
         GlLine.objects.create(
@@ -223,7 +230,7 @@ class TbTableSyncTests(TestCase):
             line_description="Cr",
             amount=Decimal("-118.00"),
             ym="M 2026 05",
-            rm_or="M 2026 05",
+            ym_or="M 2026 05",
             value_ym="M 2026 05",
         )
         hdr.status = GlHeader.Status.AUTHORISED
@@ -276,7 +283,7 @@ class TbTableSyncTests(TestCase):
             line_description="",
             amount=Decimal("50.00"),
             ym="M 2026 06",
-            rm_or="M 2026 06",
+            ym_or="M 2026 06",
             value_ym="M 2026 06",
         )
         GlHeader.objects.filter(pk=hdr.pk).update(status=GlHeader.Status.AUTHORISED)
@@ -356,7 +363,7 @@ class GlTrialBalanceReportTests(TestCase):
             line_description="",
             amount=dr_amt,
             ym=hdr.ym,
-            rm_or=hdr.ym,
+            ym_or=hdr.ym,
             value_ym=hdr.ym,
         )
         line_no += 1
@@ -369,7 +376,7 @@ class GlTrialBalanceReportTests(TestCase):
                 line_description="",
                 amount=-amt,
                 ym=hdr.ym,
-                rm_or=hdr.ym,
+                ym_or=hdr.ym,
                 value_ym=hdr.ym,
             )
             line_no += 1
