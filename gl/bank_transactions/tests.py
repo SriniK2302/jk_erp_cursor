@@ -646,6 +646,20 @@ class PostJournalEntriesTests(TestCase):
         self.assertFalse(found((icici, self.TO_HDFC), (own, "CREDIT"), days=-1))  # received before it was paid
         self.assertFalse(found((icici, "OWN AC/HDFC/00580000222222"), (owner, "CREDIT")))  # names a third account
 
+    def test_returned_cheque_is_a_contra_in_the_same_account(self):
+        own = self.own_line.source_ac
+        paid = self.line(own, "901", "I/W CHQ RETURN-TRANS-BANK", credit=500)
+        back = self.line(own, "902", "I/W CHQ RETURN-TRANSFER INW CLG", debit=500)
+        other = self.line(own, "903", "UPI-SOMEBODY", debit=500)
+        found = BankJournalPostingOrchestrator().search_contra([paid, back, other], {})
+        self.assertEqual({pk: [c.pk for c in of] for pk, of in found.items()}, {paid.pk: [back.pk], back.pk: [paid.pk]})
+        with self.assertRaisesMessage(ValidationError, "another bank account"):
+            BankJournalPostingOrchestrator().match(pk=paid.pk, contra_pk=other.pk, user=self.user)
+        BankJournalPostingOrchestrator().match(pk=paid.pk, contra_pk=back.pk, user=self.user)
+        self.assertEqual(self.legs(paid, "KS"), {"KS IB Transfer": "500.00", "HDFC 222222": "-500.00"})
+        self.assertEqual(self.legs(back, "KS"), {"KS IB Transfer": "-500.00", "HDFC 222222": "500.00"})
+        self.assertFalse(GlHeader.objects.exists())
+
     def test_only_the_match_with_the_best_proof_is_shown(self):
         icici, paid = self.transfer_lines()
         near, same = (self.line(self.own_line.source_ac, tran_id, debit=900) for tran_id in ("801", "802"))

@@ -56,7 +56,7 @@
         <table class="post-table">
           <thead>
             <tr>
-              <th><input type="checkbox" id="tick-all" aria-label="Tick all" title="Ticks all but the lines with a possible contra"></th>
+              <th><input type="checkbox" id="tick-all" aria-label="Tick all" title="Ticks all but the lines without a GL account or with a possible contra"></th>
               <th>Date</th>
               <th>Narration</th>
               <th class="num">Debit</th>
@@ -145,7 +145,11 @@
   });
   form.addEventListener("change", (e) => {
     if (e.target.id === "tick-all") {
-      form.querySelectorAll('input[name="line"]').forEach((box) => { box.checked = e.target.checked && !("contra" in box.dataset); });
+      form.querySelectorAll('input[name="line"]').forEach((box) => {
+        const account = box.closest("tr").querySelector('input[name^="account_"]');
+        const noAccount = account && !account.value.trim();
+        box.checked = e.target.checked && !("contra" in box.dataset) && !noAccount;
+      });
     } else if (/^(account|cross|client)_/.test(e.target.name)) {
       if (e.target.name.startsWith("client_")) {  // a client receipt always goes to the control account
         const account = e.target.closest("tr").querySelector('input[name^="account_"]');

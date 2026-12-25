@@ -412,7 +412,8 @@ class BankJournalPostingOrchestrator:
 
     def search_contra(self, lines, entries) -> dict[int, list[BankTransactionSource]]:
         """
-        Line pk -> lines of other bank accounts with the opposite amount, up to CONTRA_GAP apart.
+        Line pk -> lines of other bank accounts with the opposite amount, up to CONTRA_GAP apart;
+        for a returned cheque, the other side in the same account.
         Only with proof of a transfer (``transfer_proof``), and only the best proof either side has.
         ``same_reference``: the same reference number in both narrations. Nearest date first.
 
@@ -451,8 +452,7 @@ class BankJournalPostingOrchestrator:
                 found = {
                     other.pk: line.transfer_proof(other, accounts=accounts)
                     for other in by_amount.get(round(-line.net_debit, 2), [])
-                    if other.source_ac_id != line.source_ac_id
-                    and abs(other.tran_date - line.tran_date) <= CONTRA_GAP
+                    if abs(other.tran_date - line.tran_date) <= CONTRA_GAP
                     and is_open(line, transfer_account(line, other))
                     and is_open(other, transfer_account(line, other))
                 }
@@ -488,7 +488,8 @@ class BankJournalPostingOrchestrator:
         if len(pair) != 2:
             raise ValidationError("Choose two different transactions.")
         line, contra = pair[pk], pair[contra_pk]
-        if line.source_ac_id == contra.source_ac_id or abs(line.net_debit + contra.net_debit) >= 0.005:
+        same_account = line.source_ac_id == contra.source_ac_id and not line.is_returned_cheque_with(contra)
+        if same_account or abs(line.net_debit + contra.net_debit) >= 0.005:
             raise ValidationError("A contra has the opposite amount in another bank account.")
         if any(side.source_ac.posting_book not in JOURNALS for side in (line, contra)):
             raise ValidationError("A contra is between accounts of the JK and KS books.")

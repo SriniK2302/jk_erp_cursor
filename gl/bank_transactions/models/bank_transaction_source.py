@@ -77,6 +77,8 @@ class BankTransactionSource(models.Model):
         narration = self.narration or ""
         if not self.contra_id:
             return narration
+        if self.contra.source_ac_id == self.source_ac_id:
+            return f"Returned cheque, contra {self.contra.journal_tran_id}. Bank narration: {narration}"
         paid, received = (self, self.contra) if self.net_debit < 0 else (self.contra, self)
         return (
             f"Transfer from {paid.source_ac_id} to {received.source_ac_id}, "
@@ -96,15 +98,26 @@ class BankTransactionSource(models.Model):
             n == number[-4:] for n in re.findall(r"[Xx]{3,}(\d{4})(?!\d)", narration)
         )
 
+    def is_returned_cheque_with(self, other):
+        """A returned cheque is in the same account twice on one day: paid, and taken back."""
+        return (
+            self.source_ac_id == other.source_ac_id
+            and self.tran_date == other.tran_date
+            and abs(self.net_debit + other.net_debit) < 0.005
+            and all("CHQ RETURN" in (line.narration or "").upper() for line in (self, other))
+        )
+
     def transfer_proof(self, other, *, accounts):
         """
         How the bank shows that the money moved between these two lines' accounts; the amount alone never does.
 
-        3: the same reference number. 2: one side has the other's account number.
+        3: the same reference number. 2: one side has the other's account number, or a returned cheque in one account.
         1: one side has our own name, and names the other's bank when that is another bank.
         0: no proof, money received before it was paid, or a side names a third account of ours
         (``accounts``: all of them).
         """
+        if self.source_ac_id == other.source_ac_id:
+            return 2 if self.is_returned_cheque_with(other) else 0
         paid, received = (self, other) if self.net_debit < 0 else (other, self)
         if received.tran_date < paid.tran_date:
             return 0
