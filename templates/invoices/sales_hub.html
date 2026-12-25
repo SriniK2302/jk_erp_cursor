@@ -19,6 +19,10 @@
         <span class="tile-title">Credit Notes</span>
         <span class="tile-subtitle">View credit notes, their invoices and GL status</span>
       </a>
+      <a class="tile-link" href="{% url 'invoices_unpaid_at_year_end' %}">
+        <span class="tile-title">Unpaid Invoices at Year End</span>
+        <span class="tile-subtitle">Reverse them on 31 March, post them again on 1 April</span>
+      </a>
       <a class="tile-link" href="{% url 'udins' %}">
         <span class="tile-title">UDINs</span>
         <span class="tile-subtitle">Manage working UDIN records and import from source</span>

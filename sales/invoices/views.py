@@ -4,6 +4,7 @@ from datetime import date, datetime
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.core.exceptions import ValidationError
 from django.db import IntegrityError, InternalError, transaction
 from django.db.models import Prefetch, Q
 from django.db.models import Sum
@@ -14,6 +15,7 @@ from urllib.parse import urlencode
 from django.utils import timezone
 from django.views.decorators.http import require_GET
 
+from gl.bank_transactions.templatetags.indian_numbers import indian_amount
 from gl.fiscal_years.fy_calendar import fy_no_from_calendar_date
 from gl.fiscal_years.models import FiscalYear
 from sales.clients.models import Client
@@ -34,6 +36,7 @@ from .invoice_lines import (
 )
 from .invoice_numbers import next_invoice_no
 from .models import InvUdinMap, Invoice, InvoiceStatus
+from .posting.year_end_unpaid import YearEndUnpaidInvoicesOrchestrator
 from .sales_gl_posting import bulk_post_fresh_invoices_to_gl, post_credit_notes_to_gl
 from .gstr1_export import EXPORT_FORMATS, gstr1_export_http_response
 from .gst_reconciliation import (
@@ -593,6 +596,29 @@ def credit_note_list(request):
             messages.error(request, e)
         return redirect(request.get_full_path())  # the chosen year stays
     return render(request, "invoices/credit_notes.html", credit_note_list_orchestrator(request.GET.get("fy"), request.GET.get("show")))
+
+
+@login_required
+def unpaid_at_year_end(request):
+    """Tick unpaid invoices; Post reverses them on the last day of the year and posts them again on the next day."""
+    _require_setup_module(request)
+    orchestrator = YearEndUnpaidInvoicesOrchestrator()
+    if request.method == "POST":
+        fy = get_object_or_404(FiscalYear, pk=request.POST.get("fy"), end_date__lt=timezone.localdate())
+        pks = request.POST.getlist("invoice")
+        try:
+            if request.POST.get("action") == "remove":
+                messages.success(request, f"Both entries of {orchestrator.remove(fy=fy, invoice_pks=pks)} invoices removed.")
+            else:
+                count, unpaid = orchestrator.post(fy=fy, invoice_pks=pks, user=request.user)
+                messages.success(request, f"{count} invoices reversed and posted again, {indian_amount(unpaid)}.")
+        except ValidationError as e:
+            messages.error(request, "Nothing was saved. " + " ".join(e.messages))
+        except InternalError as e:  # the database refuses changes in a closed year
+            messages.error(request, f"Nothing was saved. {e}")
+        return redirect(request.get_full_path())
+    context = orchestrator.screen(fy_param=request.GET.get("fy"), show=request.GET.get("show"))
+    return render(request, "invoices/unpaid_at_year_end.html", context)
 
 
 @login_required

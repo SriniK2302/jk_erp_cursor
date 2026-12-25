@@ -1070,7 +1070,8 @@ class SalesGlPostingTests(TestCase):
     @classmethod
     def setUpTestData(cls):
         with connection.schema_editor() as editor:  # a table this app does not manage
-            editor.create_model(CreditNote)
+            for model in (CreditNote, Receipt, InvRctMap):
+                editor.create_model(model)
 
     def setUp(self):
         User = get_user_model()
@@ -1265,6 +1266,52 @@ class SalesGlPostingTests(TestCase):
         b.refresh_from_db()
         self.assertEqual(a.posted_gl_header.tran_id, "Sales-1")
         self.assertEqual(b.posted_gl_header.tran_id, "Sales-2")
+
+    def test_unpaid_part_is_reversed_at_year_end_and_posted_again_next_day(self):
+        this_year, next_year = (
+            FiscalYear.objects.create(
+                fy_no=f"FY{y}", start_date=date(1999 + y, 4, 1), end_date=date(2000 + y, 3, 31), created_by=self.user
+            )
+            for y in (26, 27)
+        )
+        invoices = [self._gst_invoice(client=self.client_row, invoice_no=no) for no in ("FY26-PART", "FY26-PAID", "FY26-LATE")]
+        Invoice.objects.update(invoice_date=date(2025, 6, 1))
+        bulk_post_fresh_invoices_to_gl(invoice_pks=[i.pk for i in invoices], user=self.user)
+        for invoice, day, amount in zip(invoices, (date(2026, 3, 31), date(2025, 7, 1), date(2026, 4, 1)), (1000, 1180, 1180)):
+            receipt = Receipt.objects.create(
+                rct_ref=invoice.invoice_no, rct_date=day, rct_amt=amount, fee_amt=amount, rct_type="Fee", rct_fy="",
+                client_id=self.client_row.client_code,
+            )
+            InvRctMap.objects.create(invoice=invoice, receipt=receipt, gross_paid=amount)
+        http = HttpClient()
+        http.force_login(self.user)
+        url = reverse("invoices_unpaid_at_year_end")
+        part, late = invoices[0], invoices[2]  # late: paid only after the year end
+        page = http.get(url)
+        self.assertEqual({r["invoice"].pk: r["unpaid"] for r in page.context["rows"]}, {part.pk: 180, late.pk: 1180})
+
+        def tb(year):
+            return dict(TbTable.objects.filter(fiscal_year=year).values_list("account_code", "amount"))
+
+        before = tb(this_year)
+        post = {"fy": this_year.pk, "action": "post", "invoice": [part.pk]}
+        self.assertContains(http.post(url, post, follow=True), "1 invoices reversed and posted again, 180.00.")
+        reversal = GlHeader.objects.get(tran_id="Reversal FY26 FY26-PART")
+        repost = GlHeader.objects.get(tran_id="Repost FY26 FY26-PART")
+        self.assertEqual((reversal.tran_date, repost.tran_date), (date(2026, 3, 31), date(2026, 4, 1)))
+        amounts = [Decimal(a) for a in ("180.00", "-152.54", "-13.73", "-13.73")]
+        self.assertEqual([line.amount for line in repost.lines.all()], amounts)
+        self.assertEqual([-line.amount for line in reversal.lines.all()], amounts)
+        self.assertEqual({line.client_id for line in repost.lines.all()}, {self.client_row.pk, None})
+        self.assertEqual(tb(this_year)[self.coa_recv.account_code], before[self.coa_recv.account_code] - 180)
+        self.assertEqual(tb(next_year)[self.coa_recv.account_code], 180)
+        self.assertContains(http.post(url, post, follow=True), "FY26-PART is already reversed for FY26.")
+        InvRctMap.objects.filter(invoice=part).update(gross_paid=1100)
+        self.assertContains(http.get(url, {"show": "posted"}), "Posted for 180.00, now unpaid 80.00")
+        http.post(url, {**post, "action": "remove"})
+        self.assertFalse(GlHeader.objects.filter(tran_id__contains="FY26-PART").exists())
+        self.assertEqual(tb(this_year), before)
+        self.assertEqual(set(tb(next_year).values()), {0})
 
     def test_earlier_books_invoice_posts_only_after_receipt_based_fees_are_reversed(self):
         FiscalYear.objects.filter(pk=self.fy.pk).update(fy_no="FY00")  # the label of 1-Apr-2099 to 31-Mar-2100

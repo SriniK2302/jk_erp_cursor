@@ -25,6 +25,11 @@ class CreditNoteQuerySet(models.QuerySet):
     def totals(self):
         return self.aggregate(tv=models.Sum("cn_tv"), taxes=models.Sum("tax"), gross=models.Sum("cn_gross"))
 
+    def posted_gross_by_invoice(self, *, up_to):
+        """Invoice number -> its credit notes in GL, dated on or before ``up_to``."""
+        found = self.posted().filter(cn_date__lte=up_to).values("inv_no").annotate(total=models.Sum("cn_gross"))
+        return {row["inv_no"]: row["total"] for row in found}
+
     def numbers_by_invoice(self):
         """Invoice number -> its credit note numbers."""
         numbers = {}

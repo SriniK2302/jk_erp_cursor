@@ -18,6 +18,10 @@ class InvoiceQuerySet(models.QuerySet):
     def posted_to_gl(self, posted):
         return self.filter(posted_gl_header__isnull=not posted)
 
+    def in_gl_up_to(self, day):
+        """Posted to GL and dated on or before ``day``."""
+        return self.posted_to_gl(True).filter(invoice_date__lte=day)
+
     def use_filed_date(self, pk, filed_date):
         """Take the invoice date filed in GSTR-1. A later books date was the day it was released, so it is kept as that."""
         inv = self.select_for_update().get(pk=pk)

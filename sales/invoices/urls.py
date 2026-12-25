@@ -11,6 +11,7 @@ urlpatterns = [
     path("gst-reconciliation/<int:filed_pk>/link/", views.gst_invoice_link, name="invoice_gst_link"),
     path("reports/", views.reports_home, name="invoice_reports"),
     path("credit-notes/", views.credit_note_list, name="credit_notes"),
+    path("unpaid-at-year-end/", views.unpaid_at_year_end, name="invoices_unpaid_at_year_end"),
     path("receipts/", views.receipts_home, name="receipts"),
     path("next-invoice-no/", views.invoice_next_no, name="invoice_next_no"),
     path("new/", views.invoice_create, name="invoice_create"),

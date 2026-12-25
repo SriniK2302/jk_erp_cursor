@@ -14,6 +14,11 @@ class InvRctMapQuerySet(models.QuerySet):
         found = self.filter(receipt__in=receipts).values("receipt").annotate(total=models.Sum("tds"))
         return {row["receipt"]: row["total"] or 0 for row in found}
 
+    def received_by_invoice(self, invoices, *, up_to):
+        """Invoice pk -> received with TDS, from receipts dated on or before ``up_to``."""
+        found = self.filter(invoice__in=invoices, receipt__rct_date__lte=up_to)
+        return {row["invoice"]: row["total"] or 0 for row in found.values("invoice").annotate(total=models.Sum("gross_paid"))}
+
 
 class InvRctMap(models.Model):
     """Which receipt paid which invoice. Its trigger keeps the amounts received on invoices and receipts."""
@@ -21,6 +26,7 @@ class InvRctMap(models.Model):
     invoice = models.ForeignKey(Invoice, on_delete=models.DO_NOTHING, null=True, related_name="receipt_maps")
     inv_date = models.DateField(null=True)
     receipt = models.ForeignKey(Receipt, on_delete=models.DO_NOTHING, null=True, related_name="+")
+    gross_paid = models.DecimalField(max_digits=14, decimal_places=2, null=True)  # with TDS
     tds = models.DecimalField(max_digits=14, decimal_places=2, null=True)
 
     objects = InvRctMapQuerySet.as_manager()
