@@ -29,6 +29,7 @@ class BankPostingRule(models.Model):
     cross_posting = models.BooleanField(default=False)
     debit_only = models.BooleanField(default=False, db_default=False)  # only money received
     comes_first = models.BooleanField(default=False, db_default=False)  # a word in the payer's remark that beats the other rules
+    amount_from = models.DecimalField(max_digits=14, decimal_places=2, default=0, db_default=0, blank=True)  # only this amount or above
     remark = models.CharField(max_length=200, blank=True, default="")
     updated_on = models.DateTimeField(auto_now=True)
 
@@ -36,7 +37,7 @@ class BankPostingRule(models.Model):
         db_table = "bank_posting_rules"
         ordering = ["applies_to", "narration_text"]
         constraints = [
-            models.UniqueConstraint(fields=["applies_to", "narration_text"], name="bank_posting_rules_text_uniq"),
+            models.UniqueConstraint(fields=["applies_to", "narration_text", "amount_from"], name="bank_posting_rules_text_uniq"),
         ]
 
     def __str__(self):
@@ -72,6 +73,7 @@ class BankPostingRule(models.Model):
     def find(book, line):
         """
         The rule with the longest text wins; two equally long rules that disagree give none.
+        Of equally long ones, the highest ``amount_from`` wins: BOOKMYSHOW from 1,000 beats BOOKMYSHOW for any amount.
 
         A ``comes_first`` rule, like TRAVEL, beats them: "LUNCH IN TRAVEL" is travel, not lunch. It looks only in the
         remark at the end of a UPI narration, not in the name of the payee (ABC TRAVELS).
@@ -81,9 +83,10 @@ class BankPostingRule(models.Model):
         text = _letters_and_digits(narration)
         remark = _letters_and_digits(narration.rsplit("-", 1)[-1]) if narration.startswith("UPI-") else text
         hits = [
-            ((rule.comes_first, size), rule)
+            ((rule.comes_first, size, rule.amount_from), rule)
             for pattern, size, rule in book.get(line.source_ac.rule_scope, ())
             if (line.net_debit > 0 or not rule.debit_only)
+            and round(abs(line.net_debit), 2) >= rule.amount_from
             and pattern.search(narration if rule.is_abbreviation else remark if rule.comes_first else text)
         ]
         if not hits:

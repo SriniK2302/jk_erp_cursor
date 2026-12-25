@@ -66,8 +66,8 @@ class BankPostingRuleForm(forms.ModelForm):
 
     class Meta:
         model = BankPostingRule
-        fields = ["applies_to", "narration_text", "account", "debit_only", "comes_first", "cross_posting", "remark"]
-        labels = {"narration_text": "Narration has", "cross_posting": "Cross posting", "debit_only": "Debit only", "comes_first": "Comes first"}
+        fields = ["applies_to", "narration_text", "amount_from", "account", "debit_only", "comes_first", "cross_posting", "remark"]
+        labels = {"narration_text": "Narration has", "amount_from": "Amount from", "cross_posting": "Cross posting", "debit_only": "Debit only", "comes_first": "Comes first"}
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -81,6 +81,12 @@ class BankPostingRuleForm(forms.ModelForm):
         if len(rule.key) < (3 if rule.is_abbreviation else 4):
             raise forms.ValidationError("Give at least 4 letters or digits.")
         return text
+
+    def clean_amount_from(self):
+        amount = self.cleaned_data["amount_from"] or 0
+        if amount < 0:
+            raise forms.ValidationError("Give the amount without a sign.")
+        return amount
 
     def clean(self):
         data = super().clean()

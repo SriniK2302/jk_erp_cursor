@@ -508,6 +508,16 @@ class PostJournalEntriesTests(TestCase):
         self.assertEqual(found("UPI-CAFE-A@B-123-BREAKFAST ON TRAVEL"), travel)
         self.assertEqual(found("UPI-ABC TRAVELS-A@B-123-TAXI"), food)  # TRAVEL is only in the name
 
+    def test_rule_from_an_amount(self):
+        accounts = {a.account_name: a for a in ChartOfAccount.objects.all()}
+        small, large = accounts["Software Expenses"], accounts["Travelling Expenses"]
+        BankPostingRule.objects.create(applies_to="OWN", narration_text="SHOW", account=small, cross_posting=True)
+        BankPostingRule.objects.create(applies_to="OWN", narration_text="SHOW", account=large, amount_from=1000)
+        book = BankPostingRule.book()
+        for amount, account in ((999.99, small), (1000, large), (2500.1, large)):
+            line = self.line(self.own_line.source_ac, str(amount), "THE SHOW", credit=amount)
+            self.assertEqual(BankPostingRule.find(book, line).account, account)
+
     def test_rule_screens(self):
         self.client.force_login(self.user)
         new = reverse("bank_transactions_posting_rule_create")
@@ -518,6 +528,9 @@ class PostJournalEntriesTests(TestCase):
         self.assertContains(self.client.post(new, data | own), "Choose the MSJNK account")
         self.assertRedirects(self.client.post(new, data), reverse("bank_transactions_posting_rules"))
         self.assertContains(self.client.post(new, data), "already exists")
+        self.assertRedirects(self.client.post(new, data | {"amount_from": "1000"}), reverse("bank_transactions_posting_rules"))
+        self.assertContains(self.client.get(reverse("bank_transactions_posting_rules")), "1,000.00 or more")
+        BankPostingRule.objects.filter(amount_from=1000).delete()
         self.assertContains(self.client.get(reverse("bank_transactions_posting_rules")), "Travelling Expenses")
         pk = BankPostingRule.objects.get().pk
         self.assertContains(self.client.get(reverse("bank_transactions_posting_rule_edit", args=[pk])), '<option value="3" selected>')
