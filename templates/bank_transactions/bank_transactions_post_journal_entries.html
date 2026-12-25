@@ -37,6 +37,7 @@
       </div>
       <nav class="filter-line__tiles" aria-label="Posting steps, with the number of transactions still to post">
         {% for value, label, count in step_tiles %}<a class="tile-link" href="?fy={{ selected_fy.pk }}&amp;source_ac={{ source_ac|urlencode }}&amp;month={{ month }}&amp;step={{ value }}&amp;show={{ show }}"{% if step == value %} aria-current="page"{% endif %}>{{ label }}{% if count is not None %} {{ count }}{% endif %}</a>{% endfor %}
+        <a class="tile-link" href="{% url 'bank_transactions_post_tds' %}?fy={{ selected_fy.pk }}&amp;month={{ month }}" title="TDS of all clients, not of one bank account">4 TDS {{ tds_to_do }}</a>
       </nav>
       <nav class="filter-line__tiles" aria-label="Show">
         {% for value, label in show_tiles %}<a class="tile-link" href="?fy={{ selected_fy.pk }}&amp;source_ac={{ source_ac|urlencode }}&amp;month={{ month }}&amp;step={{ step }}&amp;show={{ value }}"{% if show == value %} aria-current="page"{% endif %} title="{{ label }}" aria-label="{{ label }}"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{% if value == "posted" %}<circle cx="12" cy="12" r="9"/><polyline points="8 12.5 11 15.5 16 9.5"/>{% elif value == "to_post" %}<circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/>{% else %}<path d="M4 7h16"/><path d="M4 12h16"/><path d="M4 17h16"/>{% endif %}</svg></a>{% endfor %}

@@ -19,6 +19,7 @@ urlpatterns = [
     path("match-receipts/", views.bank_transactions_match_receipts, name="bank_transactions_match_receipts"),
     path("post-journal-entries/", views.bank_transactions_post_journal_entries,
          name="bank_transactions_post_journal_entries"),
+    path("post-tds/", views.bank_transactions_post_tds, name="bank_transactions_post_tds"),
     path("summary-report/upload-statement/", views.bank_transactions_summary_upload_statement,
          name="bank_transactions_summary_upload_statement"),
     path("summary-report/upload-annual-statement/", views.bank_transactions_summary_upload_annual_statement,

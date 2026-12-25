@@ -77,6 +77,12 @@ class GlHeaderBase(models.Model):
         return super().delete(*args, **kwargs)
 
 
+class GlHeaderQuerySet(models.QuerySet):
+    def tds(self):
+        """The journals of tax the clients deducted: Dr tax deducted, Cr the client. One per receipt."""
+        return self.filter(source="Journal", tran_id__startswith="Journal TDS ")
+
+
 class GlHeader(GlHeaderBase):
     """Entries of the firm's book (JK)."""
 
@@ -85,6 +91,8 @@ class GlHeader(GlHeaderBase):
         on_delete=models.PROTECT,
         related_name="created_gl_headers",
     )
+
+    objects = GlHeaderQuerySet.as_manager()
 
     class Meta(GlHeaderBase.Meta):
         abstract = False

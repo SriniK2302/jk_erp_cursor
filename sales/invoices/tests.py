@@ -41,6 +41,7 @@ from sales.invoices.models import (
     InvoiceStatus,
     InvoiceTaxLine,
     InvRctMap,
+    Receipt,
 )
 from sales.invoices.sales_ledger_tb import compute_sales_ledger_tb
 
@@ -961,7 +962,7 @@ class GstReconciliationActionTests(TestCase):
 
     def setUp(self):
         with connection.schema_editor() as editor:  # tables this app does not manage
-            for model in (ClientGst, GstPortalInvoice, InvRctMap, GstInvoiceLink):
+            for model in (ClientGst, GstPortalInvoice, Receipt, InvRctMap, GstInvoiceLink):
                 editor.create_model(model)
         self.user = get_user_model().objects.create_superuser(username="gst_user", password="pass12345")
         FiscalYear.objects.get_or_create(

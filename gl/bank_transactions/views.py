@@ -1,3 +1,4 @@
+from calendar import monthrange
 from pathlib import Path
 
 from django.contrib import messages
@@ -40,6 +41,8 @@ from .services.journal_posting import (
 )
 from .services.import_statement_file import orchestrate_statement_preview
 from .services.receipt_matching import ReceiptMatchOrchestrator
+from .services.tds_posting import TdsPostingOrchestrator
+from .templatetags.indian_numbers import indian_amount
 
 
 @login_required
@@ -744,6 +747,13 @@ def _month_of(fiscal_year, text):
     return next((m["period_from"] for m in months if f"{m['period_from']:%Y-%m}" == text), None)
 
 
+def _period(fiscal_year, month):
+    """First and last day of the month, or of the whole year when there is no month."""
+    if month is None:
+        return {"start": fiscal_year.start_date, "end": fiscal_year.end_date}
+    return {"start": month, "end": month.replace(day=monthrange(month.year, month.month)[1])}
+
+
 @login_required
 def bank_transactions_post_journal_entries(request):
     """Choose the account of each bank line, post it to journal entries, and edit the posted ones."""
@@ -853,6 +863,9 @@ def bank_transactions_post_journal_entries(request):
                     rows.append(row)
             elif done is not None and (show == "all" or done == (show == "posted")):
                 rows.append(row)
+    tds_to_do = 0
+    if selected_fy and (month or all_months):
+        tds_to_do = sum(not row["is_posted"] for row in TdsPostingOrchestrator().rows(**_period(selected_fy, month)))
     page = Paginator(rows, 100).get_page(request.GET.get("page"))
     book = BankPostingRule.book()
     ticked = set(request.POST.getlist("line"))
@@ -910,6 +923,7 @@ def bank_transactions_post_journal_entries(request):
             "only_line": only_line,
             "from_step": request.GET.get("from", ""),
             "step_tiles": [("", "All lines", None), *((name, label, to_do[name]) for name, label in STEPS.items())],
+            "tds_to_do": tds_to_do,
             "show_tiles": [("posted", "Posted"), ("to_post", "To post"), ("all", "All")],
             "page": page,
             "keep": keep.urlencode(),
@@ -918,6 +932,51 @@ def bank_transactions_post_journal_entries(request):
             .order_by("client_short_name")
             .values_list("client_short_name", flat=True),
             "control_account": control,
+        },
+    )
+
+
+@login_required
+def bank_transactions_post_tds(request):
+    """Tick TDS journals; Post moves their credit from the client's own account to the control account."""
+    from config.models import SalesLedgerSettings
+    from gl.fiscal_years.models import FiscalYear
+
+    orchestrator = TdsPostingOrchestrator()
+    if request.method == "POST":
+        try:
+            moved, total = orchestrator.post(pks=[int(pk) for pk in request.POST.getlist("entry") if pk.isdigit()])
+            messages.success(request, f"{moved} TDS entries posted, Cr {indian_amount(total)}.")
+        except ValidationError as e:
+            messages.error(request, "Nothing was saved. " + " ".join(e.messages))
+        except InternalError as e:  # the database refuses changes in a closed year
+            messages.error(request, f"Nothing was saved. {e}")
+        return redirect(request.get_full_path())
+
+    fiscal_years = list(FiscalYear.objects.filter(start_date__gte=FIRST_DATE).order_by("fy_no"))
+    selected_fy = next((fy for fy in fiscal_years if str(fy.pk) == request.GET.get("fy")), None) or next(
+        iter(fiscal_years), None
+    )
+    all_months = request.GET.get("month") == "all"
+    month = _month_of(selected_fy, request.GET.get("month"))
+    show = request.GET.get("show", "to_post")
+    rows = orchestrator.rows(**_period(selected_fy, month)) if selected_fy and (month or all_months) else []
+    if show != "all":
+        rows = [row for row in rows if row["is_posted"] == (show == "posted")]
+    return render(
+        request,
+        "bank_transactions/bank_transactions_post_tds.html",
+        {
+            "fiscal_years": fiscal_years,
+            "selected_fy": selected_fy,
+            "months": [m["period_from"] for m in calendar_months_in_fiscal_year(selected_fy)] if selected_fy else [],
+            "month": "all" if all_months else f"{month:%Y-%m}" if month else "",
+            "show": show,
+            "show_tiles": [("posted", "Posted"), ("to_post", "To post"), ("all", "All")],
+            "rows": rows,
+            "total": sum(row["credit_amount"] for row in rows),
+            "map_total": sum(row["map_tds"] for row in rows),
+            "control_account": SalesLedgerSettings.get_solo().sales_ledger_control_account,
         },
     )
 

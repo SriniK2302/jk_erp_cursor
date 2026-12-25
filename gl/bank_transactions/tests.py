@@ -13,7 +13,7 @@ from gl.journal.posting import GlTbDeltaPosting
 from gl.fiscal_years.models import FiscalYear
 from sales.client_classifications.models import ClientClassification
 from sales.clients.models import Client
-from sales.invoices.models import Receipt
+from sales.invoices.models import InvRctMap, Receipt
 
 from .models import BankPostingRule, BankTransactionSource, BankTransactionSourceOb, SourceBankCashAc
 from .services.journal_posting import BankJournalPostingOrchestrator, entries_for
@@ -50,6 +50,7 @@ class PostJournalEntriesTests(TestCase):
     def setUpTestData(cls):
         with connection.schema_editor() as editor:  # a table the app does not manage
             editor.create_model(Receipt)
+            editor.create_model(InvRctMap)
         cls.user = get_user_model().objects.create_user("poster", password="x")
         FiscalYear.objects.create(
             fy_no="FY26", start_date=date(2025, 4, 1), end_date=date(2026, 3, 31), created_by=cls.user
@@ -372,6 +373,57 @@ class PostJournalEntriesTests(TestCase):
         self.assert_tb_is_ledger()
         with self.assertRaisesMessage(ValidationError, "remove its entry first"):
             self.post_client(line, "Alpha")
+
+    def test_tds_moves_from_the_client_account_to_the_control_account(self):
+        self.client_line()  # makes the clients and the control account
+        client = Client.objects.get(client_code="ALPH")
+
+        def journal(number, day, legs, map_tds=()):
+            receipt = self.receipt(f"ALPH {number}")
+            for tds in map_tds:
+                InvRctMap.objects.create(receipt=receipt, tds=tds)
+            header = GlHeader.objects.create(
+                tran_date=day, tran_id=f"Journal TDS {number}", source="Journal", fy="FY26", status="fresh",
+                narration=f"TDS on ALPH {number}", created_by=self.user,
+            )
+            for no, (code, amount, client_id) in enumerate(legs, 1):
+                GlLine.objects.create(header=header, line_no=no, account_id=code, amount=amount, client_id=client_id)
+            GlHeader.objects.filter(pk=header.pk).update(status="authorised")
+            header.refresh_from_db()
+            GlTbDeltaPosting().execute(header=header)
+            return header
+
+        may = journal(1, date(2025, 5, 2), [("3", "900", None), ("4", "100.50", None), ("8", "-1000.50", client.pk)], ("1000", "0.50", None))
+        june = journal(2, date(2025, 6, 2), [("3", "50", None), ("8", "-50", client.pk)], ("49",))
+        no_client = journal(3, date(2025, 7, 2), [("3", "10", None), ("8", "-10", None)])
+        self.client.force_login(self.user)
+        url = reverse("bank_transactions_post_tds") + "?month="
+        self.assertContains(self.client.get(url), "Select a month.")
+        page = self.client.get(url + "2025-05")
+        self.assertEqual([(row["header"], row["client"]) for row in page.context["rows"]], [(may, "Alpha")])
+        self.assertContains(self.client.get(url + "all"), "3 entries, Cr 1,060.50; TDS in map 1,049.50")
+        bank_page = reverse("bank_transactions_post_journal_entries") + "?month=2025-05"
+        self.assertContains(self.client.get(bank_page), "4 TDS 1")
+
+        self.assertContains(self.client.post(url + "2025-05", follow=True), "Tick at least one TDS entry")
+        both = self.client.post(url + "all", {"entry": [may.pk, no_client.pk]}, follow=True)
+        self.assertContains(both, "Journal TDS 3: it needs one credit line with a client")
+        differs = "TDS in inv_rct_map is 49.00, in the entry 50.00."
+        self.assertContains(self.client.get(url + "2025-06"), f"Cannot post: {differs}")
+        self.assertNotContains(self.client.get(url + "2025-06"), 'name="entry" value')
+        self.assertContains(self.client.post(url + "all", {"entry": [may.pk, june.pk]}, follow=True), f"Journal TDS 2: {differs}")
+        self.assertEqual(self.balance("Receivable"), 0)  # all or none
+
+        done = self.client.post(url + "2025-05", {"entry": may.pk}, follow=True)
+        self.assertContains(done, "1 TDS entries posted, Cr 1,000.50.")
+        self.assertEqual(
+            [(i.account.account_name, str(i.amount), i.client_id) for i in may.lines.order_by("line_no")],
+            [("Travelling Expenses", "900.00", None), ("Software Expenses", "100.50", None), ("Receivable", "-1000.50", client.pk)],
+        )
+        self.assertEqual(june.lines.get(amount__lt=0).account_id, "8")
+        self.assert_tb_is_ledger()
+        self.assertContains(self.client.get(url + "2025-05&show=posted"), "✓ Posted")
+        self.assertContains(self.client.get(bank_page), "4 TDS 0")
 
     def test_client_receipt_refused(self):
         line = self.client_line()

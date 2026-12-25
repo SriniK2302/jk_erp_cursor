@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% load indian_numbers %}
+
+{% block title %}TDS · JK ERP{% endblock %}
+
+{% block content %}
+<div class="page post-page">
+  <section class="home-frame">
+    <header class="page-header post-page__head">
+      <h1>TDS to {{ control_account.account_name|default:"control account" }}</h1>
+      <a href="{% url 'bank_transactions_post_journal_entries' %}?fy={{ selected_fy.pk }}&amp;month={{ month }}">← Post Journal Entries</a>
+    </header>
+
+    <form method="get" class="sap-form filter-line">
+      <input type="hidden" name="show" value="{{ show }}">
+      <div class="sap-inline-field">
+        <label for="id_fy">Financial year</label>
+        <select name="fy" id="id_fy" onchange="this.form.submit()">
+          {% for fy in fiscal_years %}<option value="{{ fy.pk }}"{% if fy == selected_fy %} selected{% endif %}>{{ fy.fy_no }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="sap-inline-field">
+        <label for="id_month">Month</label>
+        <select name="month" id="id_month" onchange="this.form.submit()">
+          <option value="">Select month</option>
+          <option value="all"{% if month == "all" %} selected{% endif %}>All</option>
+          {% for first_day in months %}{% with value=first_day|date:"Y-m" %}<option value="{{ value }}"{% if value == month %} selected{% endif %}>{{ first_day|date:"M Y" }}</option>{% endwith %}{% endfor %}
+        </select>
+      </div>
+      <nav class="filter-line__tiles" aria-label="Show">
+        {% for value, label in show_tiles %}<a class="tile-link" href="?fy={{ selected_fy.pk }}&amp;month={{ month }}&amp;show={{ value }}"{% if show == value %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}
+      </nav>
+      <div class="filter-line__actions">
+        <button type="submit" class="button button-compact" form="post-tds">Post</button>
+        <span class="muted">{{ rows|length }} entries, Cr {{ total|indian_amount }}; TDS in map {{ map_total|indian_amount }}</span>
+      </div>
+    </form>
+
+    <form method="post" id="post-tds">
+      {% csrf_token %}
+      <div class="table-wrap post-table-wrap">
+        <table class="post-table">
+          <thead>
+            <tr>
+              <th><input type="checkbox" id="tick-all" aria-label="Tick all"></th>
+              <th>Date</th>
+              <th>Entry</th>
+              <th>Narration</th>
+              <th>Client</th>
+              <th>Debit account</th>
+              <th class="num">Debit</th>
+              <th>Credit account</th>
+              <th class="num">Credit</th>
+              <th class="num" title="TDS of this receipt's invoices in inv_rct_map">TDS in map</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in rows %}
+              <tr{% if row.is_posted %} class="posted-row"{% endif %}>
+                <td>{% if not row.is_posted and not row.problem %}<input type="checkbox" name="entry" value="{{ row.header.pk }}" aria-label="Tick {{ row.header.tran_id }}">{% endif %}</td>
+                <td>{{ row.header.tran_date|date:"d-m-Y" }}</td>
+                <td>{% if row.is_posted %}<span class="posted-mark">✓ Posted</span> {% endif %}{{ row.header.tran_id }}</td>
+                <td class="post-table__text">{{ row.header.narration }}{% if row.problem %}<br><strong>Cannot post: {{ row.problem }}</strong>{% endif %}</td>
+                <td class="post-table__text">{{ row.client }}</td>
+                <td class="post-table__text">{% for line in row.debits %}{{ line.account.account_name }}{% if not forloop.last %}<br>{% endif %}{% endfor %}</td>
+                <td class="num">{% for line in row.debits %}{{ line.amount|indian_amount }}{% if not forloop.last %}<br>{% endif %}{% endfor %}</td>
+                <td class="post-table__text">{{ row.credit.account.account_name|default:"" }}</td>
+                <td class="num">{% if row.credit %}{{ row.credit_amount|indian_amount }}{% endif %}</td>
+                <td class="num">{{ row.map_tds|indian_amount }}</td>
+              </tr>
+            {% empty %}
+              <tr><td colspan="10" class="muted">{% if not month %}Select a month.{% else %}No TDS entries to show.{% endif %}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </form>
+  </section>
+</div>
+<script>
+  document.getElementById("tick-all").addEventListener("change", (e) => {
+    document.querySelectorAll('#post-tds input[name="entry"]').forEach((box) => { box.checked = e.target.checked; });
+  });
+</script>
+{% endblock %}
