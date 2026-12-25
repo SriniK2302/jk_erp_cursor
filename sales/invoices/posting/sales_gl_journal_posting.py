@@ -18,8 +18,8 @@ TRAN_ID_PREFIX = "Sales-"
 
 
 def ym_from_invoice_date(d) -> str:
-    """Reporting month key aligned with existing GL tests (e.g. M 2026 04)."""
-    return f"M {d.year} {d.month:02d}"
+    """Reporting month key, M + YYMM (e.g. M2604)."""
+    return f"M{d:%y%m}"
 
 
 def _next_sales_tran_id() -> str:

@@ -29,14 +29,14 @@ class GlLineBase(models.Model):
         blank=True,
         default="",
         db_index=True,
-        help_text="Line reporting month (M YYYY MM as stored).",
+        help_text="Line reporting month (MYYMM; lines before FY26 have M YYYY MM).",
     )
     ym_or = models.CharField(
         max_length=12,
         blank=True,
         default="",
         db_index=True,
-        help_text="Overrides ym (M YYYY MM). On the JK lines a database trigger copies it to ym when it changes.",
+        help_text="Overrides ym (MYYMM). On the JK lines a database trigger copies it to ym when it changes.",
     )
     value_ym = models.CharField(
         max_length=12,

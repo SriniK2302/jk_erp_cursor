@@ -109,7 +109,7 @@ class GlAuthorisedVoucherPostingTests(TestCase):
         )
 
     def test_balanced_voucher_authorised_with_lines(self):
-        ym = "M 2026 04"
+        ym = "M2604"
         posting = GlAuthorisedVoucherPosting()
         hdr = posting.execute(
             tran_date=date(2026, 4, 10),
@@ -143,8 +143,8 @@ class GlAuthorisedVoucherPostingTests(TestCase):
 
         # database trigger: ym follows ym_or, on that line only; cleared, it is the month of the entry date again
         first = hdr.lines.filter(line_no=1)
-        first.update(ym_or="M 2026 07")
-        self.assertEqual(list(hdr.lines.order_by("line_no").values_list("ym", flat=True)), ["M 2026 07", ym])
+        first.update(ym_or="M2607")
+        self.assertEqual(list(hdr.lines.order_by("line_no").values_list("ym", flat=True)), ["M2607", ym])
         first.update(ym_or="")
         self.assertEqual(first.get().ym, ym)
 

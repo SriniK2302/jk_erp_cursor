@@ -97,15 +97,16 @@ class TdsPostingOrchestrator:
     def _post_difference(row, user) -> None:
         header = row["header"]
         amount = row["credit_amount"]
+        ym = f"M{header.tran_date:%y%m}"  # the receipt's own entry can hold the old format
         GlTbDeltaPosting().execute(
             header=GlAuthorisedVoucherPosting().execute(
                 tran_date=header.tran_date,
                 tran_id=GlHeader.objects.next_tds_tran_id(),
                 source=header.source,
                 narration=header.narration,
-                header_ym=header.ym,
+                header_ym=ym,
                 line_specs=[
-                    GlAuthorisedVoucherLineSpec(account=account, amount=signed, line_description=header.narration, ym=header.ym, client_id=client_id)
+                    GlAuthorisedVoucherLineSpec(account=account, amount=signed, line_description=header.narration, ym=ym, client_id=client_id)
                     for account, signed, client_id in (
                         (row["debits"][0].account, amount, None),
                         (row["credit"].account, -amount, row["client_id"]),

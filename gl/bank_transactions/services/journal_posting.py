@@ -333,7 +333,7 @@ class BankJournalPostingOrchestrator:
         fy = fiscal_year_for_tran_date(line.tran_date)
         if fy is None:
             raise ValidationError(f"No financial year for {line.tran_date:%d-%m-%Y}.")
-        ym = f"M {line.tran_date:%Y %m}"
+        ym = f"M{line.tran_date:%y%m}"
         narration = line.journal_narration
         header = self._vouchers[book].execute(
             tran_date=line.tran_date,
